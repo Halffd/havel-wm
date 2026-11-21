@@ -3618,12 +3618,27 @@ havel_wlr_server_t* havel_wlr_create(void) {
     // Create Linux DMA-BUF v1 (hardware buffer sharing)
     // create_with_renderer: passing NULL feedback to _create makes
     // wlroots build default feedback from nothing and crashes under
-    // software renderers (pixman) — the header mandates the renderer
+    // software renderers (pixman) - the header mandates the renderer
     // variant for wlr_renderer compositors.
-    server->linux_dmabuf = wlr_linux_dmabuf_v1_create_with_renderer(
-        server->display, 1, server->renderer);
-    if (server->linux_dmabuf) {
-        LOG_INFO("[Linux DMA-BUF] linux_dmabuf_v1 created (hardware acceleration)");
+    if (wlr_renderer_get_drm_fd(server->renderer) < 0) {
+        // pixman and other software renderers expose no DRM FD, so the
+        // DMA-BUF feedback that create_with_renderer builds from cannot be
+        // initialised at all (wlroots logs "Failed to get renderer DRM FD"
+        // and returns null - observed under WLR_RENDERER=pixman). Omitting
+        // the global is the correct behaviour here; advertising it only to
+        // fail it leaves clients hunting a protocol with no usable node.
+        LOG_INFO("[Linux DMA-BUF] renderer exposes no DRM FD (pixman?) - "
+                 "linux_dmabuf_v1 not created");
+        server->linux_dmabuf = nullptr;
+    } else {
+        // Version 4 is the version to advertise when DMA-BUF is available:
+        // it introduced the feedback mechanism and deprecated the old
+        // format/modifier events. Raising it does not make pixman work.
+        server->linux_dmabuf = wlr_linux_dmabuf_v1_create_with_renderer(
+            server->display, 4, server->renderer);
+        if (server->linux_dmabuf) {
+            LOG_INFO("[Linux DMA-BUF] linux_dmabuf_v1 created (version 4)");
+        }
     }
 
     // Create presentation time (frame timing for video sync)
