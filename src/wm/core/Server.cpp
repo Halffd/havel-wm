@@ -1751,6 +1751,20 @@ void Server::updateAnimations() {
 // Effect Control (Global)
 // ============================================================================
 
+void Server::setCompositingEnabled(bool enabled) {
+    m_compositingEnabled = enabled;
+    if (m_nativeHandle) {
+        havel_wlr_set_compositing((struct havel_wlr_server*)m_nativeHandle, enabled);
+    }
+    LOG_INFO("[Compositing] forced scene rendering %s",
+             enabled ? "enabled" : "disabled");
+}
+
+bool Server::toggleCompositing() {
+    setCompositingEnabled(!m_compositingEnabled);
+    return m_compositingEnabled;
+}
+
 void Server::setGrayscaleEnabled(bool enabled) {
     m_displaySettings.setGrayscaleEnabled(enabled);
     LOG_INFO("Grayscale %s", enabled ? "enabled" : "disabled");
