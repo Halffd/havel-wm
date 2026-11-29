@@ -1996,18 +1996,6 @@ void Server::registerKeybindings() {
         "workspace_prev", [this]() { workspaceStep(true); }
     );
 
-    // Meta+PgUp: Workspace switch backward
-    m_keybindingManager.registerKeybinding(
-        KeybindingManager::MOD_LOGO, XKB_KEY_Page_Up,
-        "workspace_prev_pgup", [this]() { workspaceStep(false); }
-    );
-
-    // Meta+PgDn: Workspace switch forward
-    m_keybindingManager.registerKeybinding(
-        KeybindingManager::MOD_LOGO, XKB_KEY_Page_Down,
-        "workspace_next_pgdn", [this]() { workspaceStep(true); }
-    );
-
     // Meta+W / Meta+D are owned by OverviewPlugin / AppLauncherPlugin:
     // the plugin implementations are the driven, complete UIs. The Server
     // overlay-controller variants had no navigation/Escape path (undrivable
