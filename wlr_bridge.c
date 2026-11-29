@@ -3629,7 +3629,7 @@ havel_wlr_server_t* havel_wlr_create(void) {
         // fail it leaves clients hunting a protocol with no usable node.
         LOG_INFO("[Linux DMA-BUF] renderer exposes no DRM FD (pixman?) - "
                  "linux_dmabuf_v1 not created");
-        server->linux_dmabuf = nullptr;
+        server->linux_dmabuf = NULL;
     } else {
         // Version 4 is the version to advertise when DMA-BUF is available:
         // it introduced the feedback mechanism and deprecated the old
