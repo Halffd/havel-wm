@@ -524,6 +524,47 @@ static int hf_get_workspace(HavelState* H, void*) {
     return HAVEL_OK;
 }
 
+// get_monitors(): connected outputs with layout geometry, mirroring
+// get_windows. Two-pass against the bridge so the Havel layer never has
+// to guess a buffer size: count first, then fetch.
+static int hf_get_monitors(HavelState* H, void*) {
+    auto* ctx = (HavelCompositorCtx*)havel_getuserdata(H);
+    havel_pusharray(H);
+    if (!ctx || !ctx->server) return HAVEL_OK;
+
+    const int kMaxName = 64;
+    int count = ctx->server->enumerateOutputs(
+        0, nullptr, 0, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr);
+    if (count <= 0) return HAVEL_OK;
+
+    std::vector<char> names((size_t)count * kMaxName, 0);
+    std::vector<int> px(count), py(count), pw(count), ph(count),
+                     pen(count), ppr(count);
+    int n = ctx->server->enumerateOutputs(
+        count, names.data(), kMaxName,
+        px.data(), py.data(), pw.data(), ph.data(), pen.data(), ppr.data());
+
+    for (int i = 0; i < n; i++) {
+        havel_pushobject(H);
+        havel_pushstring(H, names.data() + (size_t)i * kMaxName);
+        havel_setfield(H, -2, "name");
+        havel_pushinteger(H, px[i]);
+        havel_setfield(H, -2, "x");
+        havel_pushinteger(H, py[i]);
+        havel_setfield(H, -2, "y");
+        havel_pushinteger(H, pw[i]);
+        havel_setfield(H, -2, "width");
+        havel_pushinteger(H, ph[i]);
+        havel_setfield(H, -2, "height");
+        havel_pushboolean(H, pen[i]);
+        havel_setfield(H, -2, "enabled");
+        havel_pushboolean(H, ppr[i]);
+        havel_setfield(H, -2, "primary");
+        havel_arrayappend(H, -2);
+    }
+    return HAVEL_OK;
+}
+
 static int hf_get_windows(HavelState* H, void*) {
     auto* ctx = (HavelCompositorCtx*)havel_getuserdata(H);
     havel_pusharray(H);
@@ -742,6 +783,8 @@ void HavelHost::registerHostFunctions() {
     havel_pushcfunction_with_ctx(m_H, hf_workspace_count, nullptr, "workspace_count");
     havel_pop(m_H, 1);
     havel_pushcfunction_with_ctx(m_H, hf_monitor_rule, nullptr, "monitor_rule");
+    havel_pop(m_H, 1);
+    havel_pushcfunction_with_ctx(m_H, hf_get_monitors, nullptr, "get_monitors");
     havel_pop(m_H, 1);
     havel_pushcfunction_with_ctx(m_H, hf_get_workspace, nullptr, "get_workspace");
     havel_pop(m_H, 1);

@@ -35,6 +35,9 @@ using havel::Server;
  *   set_gamma(g) / set_temperature(kelvin) / set_brightness(b)
  *   notify(summary, body)   desktop notification
  *   get_windows()           array of {id, app_id, title, workspace}
+ *   get_monitors()          array of {name, x, y, width, height,
+ *                           enabled, primary} - one entry per connected
+ *                           output, in layout order
  *   get_workspace()         current workspace index
  *   log(msg)                compositor log (INFO)
  *   cursor_mode("auto"|"software")

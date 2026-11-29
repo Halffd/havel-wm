@@ -4110,6 +4110,60 @@ static void havel_output_apply_gamma(struct havel_output *output) {
     }
 }
 
+// ---------------------------------------------------------------------------
+// Monitor enumeration
+//
+// Walks server->outputs (the single list new_output appends to and
+// output_destroy removes from) and reports each output's layout geometry.
+// Sources of truth, in order:
+//   name     - wlr_output->name, the backend-announced identifier
+//   x,y,w,h  - wlr_output_layout_get_box, which already accounts for any
+//              manual position, transform and mode set by placement
+//   enabled  - wlr_output->enabled, the committed power state
+//   primary  - output->is_primary, set once at insertion time
+//
+// Autoplacement is deliberately NOT part of this function: placement is
+// compositor policy in server_new_output, enumeration is pure reporting,
+// so each can be tested on its own.
+// ---------------------------------------------------------------------------
+int havel_wlr_enumerate_outputs(havel_wlr_server_t *server, int max,
+                                 char *namebuf, int namelen,
+                                 int *x, int *y, int *w, int *h,
+                                 int *enabled, int *primary) {
+    if (!server) return 0;
+
+    // Pass one: count only. Callers size their buffers with this.
+    int total = 0;
+    struct havel_output *o;
+    wl_list_for_each(o, &server->outputs, link) total++;
+    LOG_DEBUG("[OUTPUT] enumerate: total=%d", total);
+    if (max <= 0) return total;
+
+    int n = 0;
+    wl_list_for_each(o, &server->outputs, link) {
+        if (n >= max) break;
+        int slot = n;
+        // The output may be registered but not yet placed; get_box then
+        // reports zeros rather than a stale position, so the caller can
+        // tell "exists, unplaced" from "placed at 0,0".
+        struct wlr_box box = {0};
+        wlr_output_layout_get_box(server->output_layout, o->output, &box);
+        if (namebuf && namelen > 0) {
+            char *dst = namebuf + (size_t)slot * namelen;
+            snprintf(dst, (size_t)namelen, "%s",
+                     o->output->name ? o->output->name : "");
+        }
+        if (x) x[slot] = box.x;
+        if (y) y[slot] = box.y;
+        if (w) w[slot] = box.width;
+        if (h) h[slot] = box.height;
+        if (enabled) enabled[slot] = o->output->enabled ? 1 : 0;
+        if (primary) primary[slot] = o->is_primary ? 1 : 0;
+        n++;
+    }
+    return n;
+}
+
 void havel_wlr_set_gamma(havel_wlr_server_t *server, float gamma) {
     if (!server) return;
 

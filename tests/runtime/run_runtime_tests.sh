@@ -376,6 +376,16 @@ else
     cat /tmp/havel-compositing-havel-out.txt | tail -8
 fi
 
+# get_monitors(): the Havel view of the outputs must list the same
+# monitors as the compositor's own get_outputs command (names, layout
+# positions, primary flags) and every one of them must carry a size.
+if HAVEL_IPC_SOCKET="$SOCK" python3 tests/runtime/monitors_probe.py --log "$LOG" >/tmp/havel-monitors-out.txt 2>&1; then
+    report 0 "Havel get_monitors matches the compositor output list"
+else
+    report 1 "Havel get_monitors introspection"
+    cat /tmp/havel-monitors-out.txt | tail -8
+fi
+
 # The real user-facing hotkey forms through the embedded interpreter:
 # sugar (^+F2 => {...} lowers to hotkey.register) and host fn
 # (keybind("Meta+F3", fn())). Both must register and fire via injection.

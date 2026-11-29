@@ -111,6 +111,7 @@ void havel_cpp_portal_frame(struct havel_cpp_server* server, uint32_t* pixels, i
 // Declarative monitor rule lookup (config.hv monitor_rule statements).
 bool havel_cpp_monitor_rule_lookup(struct havel_cpp_server* server, const char* name,
                                     int* x, int* y);
+
 // Is the screen lock currently intercepting input? (C gates seat
 // notifications on this.)
 bool havel_cpp_is_screen_locked(struct havel_cpp_server* server);
@@ -121,6 +122,16 @@ bool havel_cpp_is_screen_locked(struct havel_cpp_server* server);
 bool havel_cpp_on_pointer_button_consumed(struct havel_cpp_server* server,
                                            uint32_t button, double x, double y);
 
+
+// Monitor enumeration: fill callers' buffers with the connected outputs.
+// Each entry is one output in layout order; any buffer may be null to
+// skip that field. Returns the number of outputs written, or the total
+// count when max is 0 (two-pass sizing). Names are written as
+// NUL-terminated strings into namebuf of namelen bytes per slot.
+int havel_wlr_enumerate_outputs(struct havel_wlr_server* server, int max,
+                                 char* namebuf, int namelen,
+                                 int* x, int* y, int* w, int* h,
+                                 int* enabled, int* primary);
 
 // Re-place an already-running output at an explicit layout position.
 bool havel_wlr_place_output(struct havel_wlr_server* server, const char* name,

@@ -309,8 +309,9 @@ Scripting surface added alongside it:
 | `get_outputs` / `get_keybindings` | monitor geometry, registered bindings |
 
 Havel host functions mirror these: `settings`, `reload_config`,
-`open_path`, `zoom`, `plugin_config`, `set_compositing`, and
-`toggle_compositing`.
+`open_path`, `zoom`, `plugin_config`, `set_compositing`,
+`toggle_compositing` and `get_monitors` (the outputs the compositor
+knows about, with their layout geometry).
 
 ---
 

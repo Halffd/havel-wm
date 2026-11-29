@@ -1725,6 +1725,15 @@ void Server::addMonitorRule(const std::string& name, int x, int y) {
     }
 }
 
+int Server::enumerateOutputs(int max, char* namebuf, int namelen,
+                              int* x, int* y, int* w, int* h,
+                              int* enabled, int* primary) const {
+    if (!m_nativeHandle) return 0;
+    return havel_wlr_enumerate_outputs((struct havel_wlr_server*)m_nativeHandle,
+                                       max, namebuf, namelen,
+                                       x, y, w, h, enabled, primary);
+}
+
 bool Server::monitorRuleFor(const std::string& name, int* x, int* y) const {
     auto it = m_monitorRules.find(name);
     if (it == m_monitorRules.end()) return false;

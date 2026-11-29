@@ -303,6 +303,12 @@ public:
     uint32_t workspaceCount() const { return m_workspaceCount; }
     void addMonitorRule(const std::string& name, int x, int y);
     bool monitorRuleFor(const std::string& name, int* x, int* y) const;
+    // Monitor enumeration: list the compositor's connected outputs with
+    // their layout geometry. Thin forwarder to the bridge, which owns the
+    // output list. Two-pass (max<=0 counts) so callers can size buffers.
+    int enumerateOutputs(int max, char* namebuf, int namelen,
+                         int* x, int* y, int* w, int* h,
+                         int* enabled, int* primary) const;
     // Window group management
     void* windowGroupManager() const { return m_windowGroupManager; }
     void setWindowGroupManager(void* manager) { m_windowGroupManager = manager; }
