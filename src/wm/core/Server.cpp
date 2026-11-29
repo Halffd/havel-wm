@@ -1996,6 +1996,12 @@ void Server::registerKeybindings() {
         "workspace_prev", [this]() { workspaceStep(true); }
     );
 
+    // Meta+Shift+P: Toggle forced scene rendering (see IPC_API.md).
+    m_keybindingManager.registerKeybinding(
+        KeybindingManager::MOD_LOGO | KeybindingManager::MOD_SHIFT, XKB_KEY_p,
+        "toggle_compositing", [this]() { toggleCompositing(); }
+    );
+
     // Meta+W / Meta+D are owned by OverviewPlugin / AppLauncherPlugin:
     // the plugin implementations are the driven, complete UIs. The Server
     // overlay-controller variants had no navigation/Escape path (undrivable
@@ -2402,6 +2408,35 @@ bool Server::startIPCServer(const std::string& socketPath) {
         r["keybindings"] = arr;
         r["count"] = arr.size();
         return r.dump();
+    });
+
+    // Compositing state: forced scene rendering. The Havel host functions
+    // and the built-in keybinding drive the same Server state, so the IPC
+    // commands report what the compositor is actually doing.
+    m_ipcServer->registerCommand("get_compositing", [this](const std::string& args) -> std::string {
+        (void)args;
+        JsonObject r;
+        r["success"] = true;
+        r["compositing"] = compositingEnabled();
+        return m_ipcServer->jsonToString(r);
+    });
+
+    m_ipcServer->registerCommand("set_compositing", [this](const std::string& args) -> std::string {
+        bool enabled = m_ipcServer->extractJsonBool(args, "enabled", compositingEnabled());
+        setCompositingEnabled(enabled);
+        JsonObject r;
+        r["success"] = true;
+        r["compositing"] = compositingEnabled();
+        return m_ipcServer->jsonToString(r);
+    });
+
+    m_ipcServer->registerCommand("toggle_compositing", [this](const std::string& args) -> std::string {
+        (void)args;
+        bool enabled = toggleCompositing();
+        JsonObject r;
+        r["success"] = true;
+        r["compositing"] = enabled;
+        return m_ipcServer->jsonToString(r);
     });
 
     // File manager integration (validated paths, no shell)
