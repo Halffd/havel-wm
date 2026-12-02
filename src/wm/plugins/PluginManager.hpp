@@ -218,6 +218,8 @@ public:
     int getViewY(View* view) override;
     int getViewWidth(View* view) override;
     int getViewHeight(View* view) override;
+    bool getViewScreenGeometry(View* view, int* x, int* y,
+                               int* w, int* h) override;
     bool isViewFloating(View* view) override;
 
     // Window texture for thumbnails
@@ -230,6 +232,8 @@ public:
     uint32_t getWorkspaceCount() override;
 
     void setViewPosition(View* view, int x, int y) override;
+    void setViewSize(View* view, int w, int h) override;
+    bool isViewAnimating(View* view) override;
     void setViewOpacity(View* view, float alpha) override;
     void setViewGeometry(View* view, int x, int y, int w, int h) override;
     void setBackgroundColor(float r, float g, float b) override;

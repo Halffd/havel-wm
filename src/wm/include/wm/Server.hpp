@@ -216,8 +216,15 @@ public:
 
     // CompositorAPI implementation (for plugins)
     void setViewPosition(View* view, int x, int y, bool animate = true);
+    void setViewSize(View* view, int w, int h, bool animate = true);
     void setViewOpacity(View* view, float alpha);
     void setViewGeometry(View* view, int x, int y, int w, int h);
+    // True while a move/resize animation for this view is running.
+    bool isViewAnimating(View* view) const;
+    // The view's real on-screen geometry (compositor position + the
+    // client's committed size). The logical geometry can differ: a
+    // floating window is placed by the compositor.
+    Rect getViewScreenGeometry(View* view);
 
     // Move a specific view to a workspace (AltTab's move button)
     void moveViewToWorkspace(View* view, uint32_t ws);
@@ -519,6 +526,14 @@ private:
         int currentW = 0, currentH = 0;
         float currentAlpha = 1.0f;
         float currentScale = 1.0f;
+        // Number of running animations (move/resize) for this view.
+        int animations = 0;
+        // The running position/size animations. A new animation replaces
+        // the previous one: a view cannot move and resize at the same
+        // time, and a direct set must stop the animation that would
+        // overwrite it on the next frame.
+        std::shared_ptr<Animation> moveAnim;
+        std::shared_ptr<Animation> resizeAnim;
     };
     std::unordered_map<View*, ViewAnimationState> m_viewAnimState;
 
@@ -568,8 +583,8 @@ private:
     void quit();
 
     // View manipulation through C callbacks (with optional animation)
-    // Note: setViewPosition and setViewOpacity are public for CompositorAPI
-    void setViewSize(View* view, int w, int h, bool animate = true);
+    // Note: setViewPosition, setViewSize and setViewOpacity are public
+    // for CompositorAPI
     void focusViewNative(View* view);
     void raiseView(View* view);
     Rect getViewGeometry(View* view);
@@ -579,6 +594,9 @@ private:
     void animateViewMove(View* view, int fromX, int fromY, int toX, int toY);
     void animateViewResize(View* view, int fromW, int fromH, int toW, int toH);
     void animateViewScale(View* view, float from, float to);
+    // Stop a running view animation. The cancelled animation never runs
+    // its completion callback, so the running counter is decremented here.
+    void cancelViewAnimation(View* view, std::shared_ptr<Animation>& anim);
 };
 
 } // namespace havel

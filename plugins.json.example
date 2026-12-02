@@ -4,10 +4,8 @@
     "keybinding": "Meta+S",
     "scaleFactor": 0.75,
     "gridSpacing": 40,
-    "thumbnailWidth": 500,
-    "thumbnailHeight": 375,
-    "maxVisibleWindows": 5,
-    "highlightColor": "0.0,1.0,1.0,1.0"
+    "showWorkspaceStrip": true,
+    "highlightColor": "1.0,1.0,1.0,1.0"
   },
   
   "alt_tab": {

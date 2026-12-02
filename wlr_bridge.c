@@ -533,6 +533,14 @@ static void cpp_impl_view_set_size(void* view, int w, int h) {
     if (kind == HAVEL_VIEW_XDG) {
         struct havel_xdg_view *xdg_view = (struct havel_xdg_view*)view;
         if (xdg_view->xdg_surface && xdg_view->xdg_surface->toplevel) {
+            struct wlr_xdg_surface *surface = xdg_view->xdg_surface;
+            LOG_DEBUG("[XDG] resize request: view=%p want=%dx%d current=%dx%d "
+                     "pending=%dx%d committed=%dx%d",
+                    (void*)view, w, h,
+                    surface->toplevel->current.width, surface->toplevel->current.height,
+                    surface->toplevel->pending.width,
+                    surface->toplevel->pending.height,
+                    surface->current.geometry.width, surface->current.geometry.height);
             wlr_xdg_toplevel_set_size(xdg_view->xdg_surface->toplevel, w, h);
         }
     } else if (kind == HAVEL_VIEW_XWAYLAND) {
@@ -541,6 +549,48 @@ static void cpp_impl_view_set_size(void* view, int w, int h) {
             int x = xwl->pending_cascade_x >= 0 ? xwl->pending_cascade_x : xwl->xsurface->x;
             int y = xwl->pending_cascade_y >= 0 ? xwl->pending_cascade_y : xwl->xsurface->y;
             wlr_xwayland_surface_configure(xwl->xsurface, x, y, w, h);
+        }
+    }
+}
+
+// The view's real on-screen geometry. The C++ View carries the logical
+// geometry (the size the client asked for), but the window sits where the
+// compositor placed it: the scene node's position plus the size the
+// client committed.
+void havel_wlr_get_view_geometry(void* c_view, int* x, int* y, int* w, int* h) {
+    if (!c_view) return;
+
+    enum havel_view_kind kind = *(enum havel_view_kind*)c_view;
+    if (kind == HAVEL_VIEW_XDG) {
+        struct havel_xdg_view *xdg_view = (struct havel_xdg_view*)c_view;
+        if (xdg_view->scene_tree) {
+            if (x) *x = xdg_view->scene_tree->node.x;
+            if (y) *y = xdg_view->scene_tree->node.y;
+        }
+        if (xdg_view->xdg_surface) {
+            // The committed size is what the client actually draws: the
+            // configured size (toplevel->current) is only the size the
+            // compositor asked for - a client may keep its own size.
+            int32_t cw = xdg_view->xdg_surface->current.geometry.width;
+            int32_t ch = xdg_view->xdg_surface->current.geometry.height;
+            if (cw <= 0 || ch <= 0) {
+                cw = xdg_view->xdg_surface->toplevel
+                    ? xdg_view->xdg_surface->toplevel->current.width : 0;
+                ch = xdg_view->xdg_surface->toplevel
+                    ? xdg_view->xdg_surface->toplevel->current.height : 0;
+            }
+            if (w) *w = cw;
+            if (h) *h = ch;
+        }
+    } else if (kind == HAVEL_VIEW_XWAYLAND) {
+        struct havel_xwayland_view *xwl = (struct havel_xwayland_view*)c_view;
+        if (xwl->scene_tree) {
+            if (x) *x = xwl->scene_tree->node.x;
+            if (y) *y = xwl->scene_tree->node.y;
+        }
+        if (xwl->xsurface) {
+            if (w) *w = xwl->xsurface->width;
+            if (h) *h = xwl->xsurface->height;
         }
     }
 }

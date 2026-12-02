@@ -200,6 +200,10 @@ void havel_cpp_register_server_callbacks(
 // View manipulation (called from C++ Server.cpp)
 void havel_wlr_set_view_position(void* c_view, int x, int y);
 void havel_wlr_set_view_size(void* c_view, int w, int h);
+// The view's real on-screen geometry: the scene node's position and the
+// client's committed size. The C++ View only carries the logical geometry
+// (the size the client asked for), which is not where the window sits.
+void havel_wlr_get_view_geometry(void* c_view, int* x, int* y, int* w, int* h);
 void havel_wlr_close_view(void* c_view);
 void havel_wlr_set_view_fullscreen(void* c_view, bool fullscreen);
 void havel_wlr_minimize_view(void* c_view);

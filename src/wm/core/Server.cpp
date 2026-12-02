@@ -1748,6 +1748,14 @@ bool Server::monitorRuleFor(const std::string& name, int* x, int* y) const {
 
 void Server::setAnimationsEnabled(bool enabled) {
     m_animator.setEnabled(enabled);
+    if (!enabled) {
+        // Cancelled animations never run their completion callback: clear
+        // the running counters by hand, or every view would look like it
+        // is still animating.
+        for (auto& entry : m_viewAnimState) {
+            entry.second.animations = 0;
+        }
+    }
     LOG_INFO("Animations %s", enabled ? "enabled" : "disabled");
 }
 
@@ -1832,12 +1840,21 @@ void Server::setViewPosition(View* view, int x, int y, bool animate) {
             state.currentY = y;
         }
     } else {
+        // A direct move replaces a running position animation: the
+        // animation would overwrite the position on the next frame.
+        cancelViewAnimation(view, state.moveAnim);
         state.currentX = x;
         state.currentY = y;
         // Call C layer directly
         LOG_DEBUG("[VIEW] direct position: (%d,%d) handle=%p", x, y, view->nativeHandle());
         havel_wlr_set_view_position(view->nativeHandle(), x, y);
     }
+}
+
+bool Server::isViewAnimating(View* view) const {
+    if (!view) return false;
+    auto it = m_viewAnimState.find(view);
+    return it != m_viewAnimState.end() && it->second.animations > 0;
 }
 
 void Server::setViewOpacity(View* view, float alpha) {
@@ -1888,6 +1905,8 @@ void Server::setViewSize(View* view, int w, int h, bool animate) {
             state.currentH = h;
         }
     } else {
+        // A direct size request replaces a running size animation.
+        cancelViewAnimation(view, state.resizeAnim);
         state.currentW = w;
         state.currentH = h;
         // Call C layer directly
@@ -1918,6 +1937,26 @@ Rect Server::getViewGeometry(View* view) {
     return result;
 }
 
+Rect Server::getViewScreenGeometry(View* view) {
+    if (!view) return Rect{};
+    // The real on-screen geometry: the compositor's position and the
+    // client's committed size. The logical geometry (view->geom()) only
+    // carries the size the client asked for - a floating window is placed
+    // by the compositor, so the two disagree.
+    int x = 0, y = 0, w = 0, h = 0;
+    if (!view->nativeHandle()) {
+        return view->geom();
+    }
+    havel_wlr_get_view_geometry(view->nativeHandle(), &x, &y, &w, &h);
+    if (w <= 0 || h <= 0) {
+        // The client has not committed a size yet: keep the logical one.
+        Rect logical = view->geom();
+        if (w <= 0) w = logical.w;
+        if (h <= 0) h = logical.h;
+    }
+    return Rect{x, y, w, h};
+}
+
 // ============================================================================
 // Animation Helpers
 // ============================================================================
@@ -1933,26 +1972,68 @@ void Server::animateViewFade(View* view, float from, float to) {
         });
 }
 
+void Server::cancelViewAnimation(View* view, std::shared_ptr<Animation>& anim) {
+    if (!anim) return;
+    // A cancelled animation never runs its completion callback: the
+    // running counter has to be corrected here.
+    anim->cancel();
+    anim.reset();
+    auto it = m_viewAnimState.find(view);
+    if (it != m_viewAnimState.end() && it->second.animations > 0) {
+        it->second.animations--;
+    }
+}
+
 void Server::animateViewMove(View* view, int fromX, int fromY, int toX, int toY) {
     auto& state = m_viewAnimState[view];
-    
-    m_animator.move(fromX, fromY, toX, toY, 
-        [this, view, &state](int x, int y) {
-            state.currentX = x;
-            state.currentY = y;
+    // A new move replaces the running one.
+    cancelViewAnimation(view, state.moveAnim);
+
+    auto anim = m_animator.move(fromX, fromY, toX, toY,
+        [this, view](int x, int y) {
+            auto it = m_viewAnimState.find(view);
+            if (it != m_viewAnimState.end()) {
+                it->second.currentX = x;
+                it->second.currentY = y;
+            }
             havel_wlr_set_view_position(view->nativeHandle(), x, y);
         });
+    anim->setOnComplete([this, view]() {
+        auto it = m_viewAnimState.find(view);
+        if (it == m_viewAnimState.end()) return;
+        if (it->second.animations > 0) {
+            it->second.animations--;
+        }
+        it->second.moveAnim.reset();
+    });
+    state.moveAnim = anim;
+    state.animations++;
 }
 
 void Server::animateViewResize(View* view, int fromW, int fromH, int toW, int toH) {
     auto& state = m_viewAnimState[view];
+    // A new resize replaces the running one.
+    cancelViewAnimation(view, state.resizeAnim);
 
-    m_animator.resize(fromW, fromH, toW, toH,
-        [this, view, &state](int w, int h) {
-            state.currentW = w;
-            state.currentH = h;
+    auto anim = m_animator.resize(fromW, fromH, toW, toH,
+        [this, view](int w, int h) {
+            auto it = m_viewAnimState.find(view);
+            if (it != m_viewAnimState.end()) {
+                it->second.currentW = w;
+                it->second.currentH = h;
+            }
             havel_wlr_set_view_size(view->nativeHandle(), w, h);
         });
+    anim->setOnComplete([this, view]() {
+        auto it = m_viewAnimState.find(view);
+        if (it == m_viewAnimState.end()) return;
+        if (it->second.animations > 0) {
+            it->second.animations--;
+        }
+        it->second.resizeAnim.reset();
+    });
+    state.resizeAnim = anim;
+    state.animations++;
 }
 
 void Server::animateViewScale(View* view, float from, float to) {
@@ -2948,6 +3029,7 @@ bool Server::registerHavelKeybinding(uint32_t modifiers, uint32_t keysym,
                                       const char* name, std::function<void()> callback) {
     return m_keybindingManager.registerKeybinding(modifiers, keysym, name, callback);
 }
+#endif  // HAVE_HAVEL_LANG
 
 // Re-run config.hv: drop the script-registered bindings first (register
 // refuses duplicate combos, so a plain re-run would silently disable
@@ -2983,7 +3065,6 @@ std::string Server::reloadHavelConfig() {
     return "built without the havel embed";
 #endif
 }
-#endif  // HAVE_HAVEL_LANG
 
 std::string Server::ipcSetGamma(const std::string& args) {
     float gamma = m_ipcServer->extractJsonFloat(args, "gamma", 1.0f);

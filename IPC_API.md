@@ -649,6 +649,26 @@ supported. Plugin config is a read-only parsed file
 (`~/.config/havel-wm/plugins.json`); edit it and call `reload_config`
 to apply changes.
 
+### plugin_command
+Send a command to a plugin.
+
+**Parameters:**
+```json
+{"method":"plugin_command","params":{"plugin":"scale","cmd":"open","arg":""}}
+```
+
+`cmd` and `arg` are plugin specific. The `scale` plugin (present-windows
+overview) accepts:
+
+| cmd | arg | effect |
+|-----|-----|--------|
+| `toggle` | - | open the overview, or close it when it is open |
+| `open` | - | open the overview |
+| `close` | - | close the overview (the windows animate back) |
+| `search` | text | filter the windows by title / app id |
+| `select` | - | focus the selected window and close the overview |
+| `move` | workspace | move the selected window to that workspace (0-based) |
+
 ---
 
 ## Notification Commands

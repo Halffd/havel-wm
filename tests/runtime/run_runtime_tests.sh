@@ -753,6 +753,85 @@ DOWN_PY
     kill $GRID_PIDS 2>/dev/null
 fi
 
+# ---------------------------------------------------------------- phase 7b
+echo "--- phase 7b: present-windows overview"
+# The overview lists every window of the workspace, filters them by title,
+# moves a window to another workspace and animates the windows back into
+# their real positions when it closes. The probe drives it through the
+# plugin_command IPC method and checks the compositor log plus the
+# framebuffer (the magenta probe window marks the position - magenta, not
+# red: the compositor's performance metrics overlay draws a red FPS graph
+# in the top-left corner).
+PRESENT_RED="$BUILD_DIR/tests/wlred"
+if [ ! -x "$PRESENT_RED" ]; then
+    mkdir -p "$BUILD_DIR/tests"
+    XDG_XML="$(pkg-config --variable=pkgdatadir wayland-protocols 2>/dev/null)/stable/xdg-shell/xdg-shell.xml"
+    if [ -f "$XDG_XML" ]; then
+        wayland-scanner private-code "$XDG_XML" "$BUILD_DIR/tests/xdg-shell-protocol.c"
+        wayland-scanner client-header "$XDG_XML" "$BUILD_DIR/tests/xdg-shell-client-protocol.h"
+        cc -o "$PRESENT_RED" tests/runtime/wlred.c "$BUILD_DIR/tests/xdg-shell-protocol.c" \
+            $(pkg-config --cflags --libs wayland-client) -I"$BUILD_DIR/tests" || true
+    fi
+fi
+if [ ! -x "$PRESENT_RED" ]; then
+    skip "present-windows overview (wlred probe not built)"
+elif [ -z "$TERM_PROG" ]; then
+    skip "present-windows overview (no terminal client)"
+else
+    PRESENT_MAPS=$(grep -acE "View mapped=true" "$LOG")
+    PRESENT_PIDS=""
+    # The terminal first, the probe window second: the compositor raises
+    # the window that maps last, and the probe follows the magenta pixels
+    # in the framebuffer - a window below the terminal would be hidden.
+    WAYLAND_DISPLAY=wayland-0 timeout 200 "$TERM_PROG" -e sh -c 'sleep 180' > /dev/null 2>&1 &
+    PRESENT_PIDS="$PRESENT_PIDS $!"
+    sleep 1
+    WAYLAND_DISPLAY=wayland-0 setsid "$PRESENT_RED" magenta </dev/null >/dev/null 2>&1 &
+    PRESENT_PIDS="$PRESENT_PIDS $!"
+    EMAPP=1
+    for _ in $(seq 1 150); do
+        if [ "$(grep -acE 'View mapped=true' "$LOG")" -ge $((PRESENT_MAPS + 2)) ]; then
+            EMAPP=0; break
+        fi
+        sleep 0.2
+    done
+    if [ "$EMAPP" -ne 0 ]; then
+        report 1 "two windows mapped for the present-windows overview"
+    else
+        PRESENT_OUT="$(mktemp /tmp/havel-present-XXXXXX.txt)"
+        if python3 tests/runtime/present_windows_probe.py --log "$LOG" --socket "$SOCK" \
+                > "$PRESENT_OUT" 2>&1; then
+            PRESENT_RC=0
+        else
+            PRESENT_RC=1
+        fi
+        PRESENT_CHECKS=0
+        while IFS= read -r PRESENT_LINE; do
+            case "$PRESENT_LINE" in
+                PASS\ *) report 0 "present-windows: ${PRESENT_LINE#PASS }"
+                        PRESENT_CHECKS=$((PRESENT_CHECKS+1)) ;;
+                FAIL\ *) report 1 "present-windows: ${PRESENT_LINE#FAIL }"
+                        PRESENT_CHECKS=$((PRESENT_CHECKS+1)) ;;
+            esac
+        done < "$PRESENT_OUT"
+        # A probe that died before its first check must not look green.
+        [ "$PRESENT_CHECKS" -gt 0 ] || report 1 "present-windows probe produced no result"
+        grep -E "^FAIL" "$PRESENT_OUT" || true
+        rm -f "$PRESENT_OUT"
+    fi
+    # Leave the workspace as the phase found it: the probe moved a window
+    # to workspace 2.
+    python3 - "$SOCK" <<'WSBACK' 2>/dev/null || true
+import socket, json, sys
+s = socket.socket(socket.AF_UNIX); s.settimeout(30)
+s.connect(sys.argv[1])
+s.sendall((json.dumps({"jsonrpc":"2.0","id":1,"method":"workspace",
+                       "params":{"workspace":0}})+"\n").encode())
+s.recv(65536)
+WSBACK
+    kill $PRESENT_PIDS 2>/dev/null
+fi
+
 # ---------------------------------------------------------------- phase 8
 echo "--- phase 8: wallpaper behind windows"
 # The wallpaper used to be unreachable (no command, no renderer call) -

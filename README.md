@@ -148,6 +148,7 @@ Select "Havel WM" from the Wayland session menu.
 | `Meta+Return` | Spawn terminal (alacritty, falls back to foot) |
 | `Meta+D` | App launcher |
 | `Meta+W` | Workspace overview |
+| `Meta+S` | Present windows overview (search, drag between workspaces) |
 | `Meta+Tab` | Switch to next workspace |
 | `Alt+Tab` | Window switcher (thumbnails) |
 | `Meta+Shift+Q` | Close focused window |
@@ -168,7 +169,10 @@ Create `~/.config/havel-wm/plugins.json`:
   "scale": {
     "enabled": true,
     "keybinding": "Meta+S",
-    "scaleFactor": 0.75
+    "scaleFactor": 0.75,
+    "gridSpacing": 40,
+    "showWorkspaceStrip": true,
+    "highlightColor": "1.0,1.0,1.0,1.0"
   },
   "alt_tab": {
     "enabled": true,
@@ -213,6 +217,41 @@ plugin_config("alt_tab", "columns", 2)
 
 See `config/config.hv.example` for the full reference.
 See `plugins.json.example` for all options.
+
+### Present Windows Overview
+
+`Meta+S` opens the overview of the active workspace: every window of the
+workspace is moved into a scaled grid on the output under the cursor.
+
+The grid shrinks a window by asking its client for the smaller size (the
+Wayland client owns its buffer), so a client that ignores resize requests
+keeps its size and fills more than its cell.
+
+| Input | Action |
+|-------|--------|
+| type | filter the grid by window title or app id (non-matching windows fade out) |
+| `Backspace` | delete the last filter character |
+| arrows (`hjkl` while no filter is typed) | move the selection |
+| `Enter` | focus the selected window and close the overview |
+| `Escape` | clear the filter, close the overview when it is already empty |
+| drag a window onto a workspace cell | move the window to that workspace |
+
+Closing the overview animates the windows back into the positions and sizes
+they had before it opened.
+
+The overview is scriptable through the `plugin_command` IPC method:
+
+```bash
+# open the overview, filter it, move the selected window to workspace 2
+echo '{"method":"plugin_command","params":{"plugin":"scale","cmd":"open"}}' | \
+  socat - UNIX-CONNECT:$XDG_RUNTIME_DIR/havel-wm.sock
+echo '{"method":"plugin_command","params":{"plugin":"scale","cmd":"search","arg":"firefox"}}' | \
+  socat - UNIX-CONNECT:$XDG_RUNTIME_DIR/havel-wm.sock
+echo '{"method":"plugin_command","params":{"plugin":"scale","cmd":"move","arg":"1"}}' | \
+  socat - UNIX-CONNECT:$XDG_RUNTIME_DIR/havel-wm.sock
+```
+
+Commands: `toggle`, `open`, `close`, `search <text>`, `select`, `move <workspace>`.
 
 ---
 

@@ -48,6 +48,13 @@ public:
     virtual int getViewWidth(View* view) = 0;
     virtual int getViewHeight(View* view) = 0;
     virtual bool isViewFloating(View* view) = 0;
+    // The window's real on-screen geometry: the compositor's position and
+    // the client's committed size. The logical geometry (getViewX,
+    // getViewWidth) can differ - a floating window is placed by the
+    // compositor, while its logical geometry keeps the size the client
+    // asked for. False when the compositor cannot report it.
+    virtual bool getViewScreenGeometry(View* view, int* x, int* y,
+                                       int* w, int* h) = 0;
 
     // Window texture for thumbnails (returns OpenGL texture ID, 0 if not available)
     virtual uint32_t getViewTextureId(View* view) = 0;
@@ -69,6 +76,16 @@ public:
     
     // View transforms (for scale, overview, etc.)
     virtual void setViewPosition(View* view, int x, int y) = 0;
+    // Ask the client for a new size. An XDG client owns its buffer: the
+    // compositor cannot scale the window itself, it sends the size to
+    // the client and the client commits a buffer of that size. The
+    // present-windows overview uses it to shrink a window into its grid
+    // cell and to give the original size back when it closes.
+    virtual void setViewSize(View* view, int w, int h) = 0;
+    // True while the compositor is animating this view's position or
+    // size. The overview uses it to confirm that closing the overview
+    // animates the windows back instead of snapping them.
+    virtual bool isViewAnimating(View* view) = 0;
     virtual void setViewOpacity(View* view, float alpha) = 0;
     virtual float getViewOpacity(View* view) const = 0;
     virtual void setViewGeometry(View* view, int x, int y, int w, int h) = 0;

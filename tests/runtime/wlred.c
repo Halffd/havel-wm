@@ -7,6 +7,17 @@
 // under load and skipped the check entirely (observed repeatedly on
 // this box). No config, no fonts, no GL: maps in milliseconds.
 //
+// Colour argument: "red" (default) or "magenta". The present-windows
+// overview probe uses magenta: the compositor's performance metrics
+// overlay draws a red FPS graph in the top-left corner, which would
+// otherwise be mistaken for the probe window.
+//
+// The client follows the compositor's resize requests (a well-behaved
+// xdg-shell client commits a buffer of the size the compositor asks
+// for). The present-windows overview shrinks the windows into their
+// grid cells, so a client that ignored the request would keep its old
+// size and overflow the cell.
+//
 // Build (see the harness): wayland-scanner generates the xdg-shell
 // protocol from wayland-protocols, then
 //   cc -o wlred wlred.c xdg-shell-protocol.c -lwayland-client
@@ -23,6 +34,14 @@
 static struct wl_compositor *compositor;
 static struct wl_shm *shm;
 static struct xdg_wm_base *wm_base;
+static struct wl_surface *surface;
+static struct wl_display *display;
+// The size the compositor asked for in the last xdg_toplevel.configure.
+static int32_t want_w = 0, want_h = 0;
+// The size of the buffer the client committed.
+static int have_w = 0, have_h = 0;
+static struct wl_buffer *have_buf = NULL;
+static uint32_t color = 0x00FF0000u;  // XRGB8888 red
 
 static void wm_base_ping(void *d, struct xdg_wm_base *b, uint32_t serial) {
     (void)d;
@@ -61,10 +80,61 @@ static void xs_configure(void *d, struct xdg_surface *s, uint32_t serial) {
 }
 static const struct xdg_surface_listener xs_listener = { .configure = xs_configure };
 
-int main(void) {
+// The compositor's size request: the client commits a buffer of that
+// size (width/height 0 means "keep your own size").
+static void tl_configure(void *d, struct xdg_toplevel *t, int32_t width,
+                         int32_t height, struct wl_array *states) {
+    (void)d; (void)t; (void)states;
+    want_w = width;
+    want_h = height;
+}
+static const struct xdg_toplevel_listener tl_listener = { .configure = tl_configure };
+
+// A solid buffer of the given size.
+static struct wl_buffer *make_buffer(int w, int h) {
+    if (w <= 0 || h <= 0) return NULL;
+    int fd = memfd_create("wlred", MFD_CLOEXEC);
+    if (fd < 0) { perror("wlred: memfd_create"); return NULL; }
+    size_t stride = (size_t)w * 4, size = stride * (size_t)h;
+    if (ftruncate(fd, (off_t)size) != 0) { perror("wlred: ftruncate"); close(fd); return NULL; }
+    void *data = mmap(NULL, size, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
+    if (data == MAP_FAILED) { perror("wlred: mmap"); close(fd); return NULL; }
+    uint32_t *px = data;
+    for (size_t i = 0; i < (size_t)w * (size_t)h; i++) px[i] = color;
+
+    struct wl_shm_pool *pool = wl_shm_create_pool(shm, fd, (int32_t)size);
+    struct wl_buffer *buf = wl_shm_pool_create_buffer(pool, 0, w, h,
+                                                      (int32_t)stride,
+                                                      WL_SHM_FORMAT_XRGB8888);
+    wl_shm_pool_destroy(pool);
+    munmap(data, size);
+    close(fd);
+    return buf;
+}
+
+// Commit a buffer of the given size (the compositor asked for it).
+static int commit_size(int w, int h) {
+    struct wl_buffer *buf = make_buffer(w, h);
+    if (!buf) return -1;
+    wl_surface_attach(surface, buf, 0, 0);
+    wl_surface_damage_buffer(surface, 0, 0, w, h);
+    wl_surface_commit(surface);
+    wl_display_flush(display);
+    if (have_buf) wl_buffer_destroy(have_buf);
+    have_buf = buf;
+    have_w = w;
+    have_h = h;
+    return 0;
+}
+
+int main(int argc, char **argv) {
     const int W = 320, H = 200;
+    if (argc > 1 && strcmp(argv[1], "magenta") == 0) {
+        color = 0x00FF00FFu;
+    }
     struct wl_display *dpy = wl_display_connect(NULL);
     if (!dpy) { fprintf(stderr, "wlred: no wayland display\n"); return 1; }
+    display = dpy;
 
     struct wl_registry *reg = wl_display_get_registry(dpy);
     wl_registry_add_listener(reg, &reg_listener, NULL);
@@ -75,24 +145,11 @@ int main(void) {
         return 1;
     }
 
-    int fd = memfd_create("wlred", MFD_CLOEXEC);
-    if (fd < 0) { perror("wlred: memfd_create"); return 1; }
-    size_t stride = (size_t)W * 4, size = stride * H;
-    if (ftruncate(fd, (off_t)size) != 0) { perror("wlred: ftruncate"); return 1; }
-    void *data = mmap(NULL, size, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
-    if (data == MAP_FAILED) { perror("wlred: mmap"); return 1; }
-    uint32_t *px = data;
-    for (size_t i = 0; i < (size_t)W * H; i++) px[i] = 0x00FF0000u;  // XRGB8888 red
-
-    struct wl_shm_pool *pool = wl_shm_create_pool(shm, fd, (int32_t)size);
-    struct wl_buffer *buf = wl_shm_pool_create_buffer(pool, 0, W, H,
-                                                      (int32_t)stride,
-                                                      WL_SHM_FORMAT_XRGB8888);
-
-    struct wl_surface *surf = wl_compositor_create_surface(compositor);
-    struct xdg_surface *xs = xdg_wm_base_get_xdg_surface(wm_base, surf);
+    surface = wl_compositor_create_surface(compositor);
+    struct xdg_surface *xs = xdg_wm_base_get_xdg_surface(wm_base, surface);
     xdg_surface_add_listener(xs, &xs_listener, NULL);
     struct xdg_toplevel *tl = xdg_surface_get_toplevel(xs);
+    xdg_toplevel_add_listener(tl, &tl_listener, NULL);
     xdg_toplevel_set_title(tl, "wlred-thumb-test");
     xdg_toplevel_set_app_id(tl, "wlred");
 
@@ -102,19 +159,29 @@ int main(void) {
     // wlroots kills the client with "xdg_surface has never been
     // configured" (error 3, observed: the probe window appeared and
     // vanished 2ms later).
-    wl_surface_commit(surf);
+    wl_surface_commit(surface);
     while (!configured && wl_display_dispatch(dpy) >= 0) { }
     if (!configured) { fprintf(stderr, "wlred: no configure\n"); return 1; }
 
-    wl_surface_attach(surf, buf, 0, 0);
-    wl_surface_damage_buffer(surf, 0, 0, W, H);
-    wl_surface_commit(surf);
-    wl_display_flush(dpy);
+    // The compositor asked for a size: follow it. A width/height of 0
+    // means the client picks (keep the probe's own size).
+    if (want_w > 0 && want_h > 0) {
+        if (commit_size(want_w, want_h) != 0) return 1;
+    } else {
+        if (commit_size(W, H) != 0) return 1;
+    }
 
     // Block in the event loop until the compositor goes away or the
     // harness kills us. No post-dispatch exit: an idle client that
     // returns releases its surface and the harness loses the probe
-    // window mid-capture.
-    while (wl_display_dispatch(dpy) >= 0) { }
+    // window mid-capture. A resize request is answered right away: the
+    // overview shrinks the window into its grid cell and the client has
+    // to follow, or the window overflows the cell.
+    while (wl_display_dispatch(dpy) >= 0) {
+        if (want_w > 0 && want_h > 0 &&
+            (want_w != have_w || want_h != have_h)) {
+            if (commit_size(want_w, want_h) != 0) break;
+        }
+    }
     return 0;
 }

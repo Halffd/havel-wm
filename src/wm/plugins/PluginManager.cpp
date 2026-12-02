@@ -594,6 +594,19 @@ int PluginManager::getViewHeight(View* view) {
     return view->geom().h;
 }
 
+bool PluginManager::getViewScreenGeometry(View* view, int* x, int* y,
+                                          int* w, int* h) {
+    if (!m_server || !view) return false;
+    auto* server = static_cast<Server*>(m_server);
+    Rect geo = server->getViewScreenGeometry(view);
+    if (geo.w <= 0 || geo.h <= 0) return false;
+    if (x) *x = geo.x;
+    if (y) *y = geo.y;
+    if (w) *w = geo.w;
+    if (h) *h = geo.h;
+    return true;
+}
+
 bool PluginManager::isViewFloating(View* view) {
     if (!m_server || !view) return false;
     (void)m_server;
@@ -636,6 +649,22 @@ void PluginManager::setViewPosition(View* view, int x, int y) {
     if (!m_server || !view) return;
     auto* server = static_cast<Server*>(m_server);
     server->setViewPosition(view, x, y);
+}
+
+void PluginManager::setViewSize(View* view, int w, int h) {
+    if (!m_server || !view) return;
+    auto* server = static_cast<Server*>(m_server);
+    // A size request, not an animation: an XDG client owns its buffer,
+    // so the compositor cannot scale the window itself - it asks the
+    // client for the new size and the client commits it. Animating the
+    // request would send a configure per frame.
+    server->setViewSize(view, w, h, false);
+}
+
+bool PluginManager::isViewAnimating(View* view) {
+    if (!m_server || !view) return false;
+    auto* server = static_cast<Server*>(m_server);
+    return server->isViewAnimating(view);
 }
 
 void PluginManager::setViewOpacity(View* view, float alpha) {
