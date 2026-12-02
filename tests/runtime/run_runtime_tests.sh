@@ -786,7 +786,7 @@ else
     WAYLAND_DISPLAY=wayland-0 timeout 200 "$TERM_PROG" -e sh -c 'sleep 180' > /dev/null 2>&1 &
     PRESENT_PIDS="$PRESENT_PIDS $!"
     sleep 1
-    WAYLAND_DISPLAY=wayland-0 setsid "$PRESENT_RED" magenta </dev/null >/dev/null 2>&1 &
+    WAYLAND_DISPLAY=wayland-0 setsid "$PRESENT_RED" magenta follow </dev/null >/dev/null 2>&1 &
     PRESENT_PIDS="$PRESENT_PIDS $!"
     EMAPP=1
     for _ in $(seq 1 150); do

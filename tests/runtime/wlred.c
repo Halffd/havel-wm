@@ -12,11 +12,13 @@
 // overlay draws a red FPS graph in the top-left corner, which would
 // otherwise be mistaken for the probe window.
 //
-// The client follows the compositor's resize requests (a well-behaved
-// xdg-shell client commits a buffer of the size the compositor asks
-// for). The present-windows overview shrinks the windows into their
-// grid cells, so a client that ignored the request would keep its old
-// size and overflow the cell.
+// Second argument: "follow". The client then follows the compositor's
+// size requests (a well-behaved xdg-shell client commits a buffer of
+// the size the compositor asks for). The present-windows overview
+// shrinks the windows into their grid cells, so a client that ignored
+// the request would keep its old size and overflow the cell. Without
+// "follow" the probe keeps its own size: the switcher thumbnail check
+// needs a small window that does not cover the desktop.
 //
 // Build (see the harness): wayland-scanner generates the xdg-shell
 // protocol from wayland-protocols, then
@@ -42,6 +44,8 @@ static int32_t want_w = 0, want_h = 0;
 static int have_w = 0, have_h = 0;
 static struct wl_buffer *have_buf = NULL;
 static uint32_t color = 0x00FF0000u;  // XRGB8888 red
+// Follow the compositor's size requests.
+static int follow_size = 0;
 
 static void wm_base_ping(void *d, struct xdg_wm_base *b, uint32_t serial) {
     (void)d;
@@ -129,8 +133,12 @@ static int commit_size(int w, int h) {
 
 int main(int argc, char **argv) {
     const int W = 320, H = 200;
-    if (argc > 1 && strcmp(argv[1], "magenta") == 0) {
-        color = 0x00FF00FFu;
+    for (int i = 1; i < argc; i++) {
+        if (strcmp(argv[i], "magenta") == 0) {
+            color = 0x00FF00FFu;
+        } else if (strcmp(argv[i], "follow") == 0) {
+            follow_size = 1;
+        }
     }
     struct wl_display *dpy = wl_display_connect(NULL);
     if (!dpy) { fprintf(stderr, "wlred: no wayland display\n"); return 1; }
@@ -163,9 +171,10 @@ int main(int argc, char **argv) {
     while (!configured && wl_display_dispatch(dpy) >= 0) { }
     if (!configured) { fprintf(stderr, "wlred: no configure\n"); return 1; }
 
-    // The compositor asked for a size: follow it. A width/height of 0
-    // means the client picks (keep the probe's own size).
-    if (want_w > 0 && want_h > 0) {
+    // The compositor asked for a size: follow it when the client is in
+    // follow mode. A width/height of 0 means the client picks (keep the
+    // probe's own size).
+    if (follow_size && want_w > 0 && want_h > 0) {
         if (commit_size(want_w, want_h) != 0) return 1;
     } else {
         if (commit_size(W, H) != 0) return 1;
@@ -178,7 +187,7 @@ int main(int argc, char **argv) {
     // overview shrinks the window into its grid cell and the client has
     // to follow, or the window overflows the cell.
     while (wl_display_dispatch(dpy) >= 0) {
-        if (want_w > 0 && want_h > 0 &&
+        if (follow_size && want_w > 0 && want_h > 0 &&
             (want_w != have_w || want_h != have_h)) {
             if (commit_size(want_w, want_h) != 0) break;
         }

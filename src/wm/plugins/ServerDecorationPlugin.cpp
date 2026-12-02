@@ -172,21 +172,9 @@ void ServerDecorationPlugin::renderOverlay(void* rendererPtr) {
     if (!rendererPtr) return;
     OverlayRenderer* renderer = static_cast<OverlayRenderer*>(rendererPtr);
 
-    // Update focus state and geometry (part of the redraw signature below).
-    // The geometry comes from the compositor, not from the map event: a
-    // window can be moved and resized after it mapped (the present-windows
-    // overview scales every window into its grid cell), and a decoration
-    // drawn at the stale size covers the neighbouring windows.
+    // Update focus state (part of the redraw signature below)
     for (auto& [viewPtr, deco] : m_decorations) {
-        View* view = static_cast<View*>(viewPtr);
-        int x = 0, y = 0, w = 0, h = 0;
-        if (m_api->getViewScreenGeometry(view, &x, &y, &w, &h) && w > 0 && h > 0) {
-            deco.x = x;
-            deco.y = y;
-            deco.width = w;
-            deco.height = h;
-        }
-        deco.focused = (view == m_api->getFocusedView());
+        deco.focused = (viewPtr == m_api->getFocusedView());
     }
 
     // No windows: drop the persistent tree entirely - nothing to show,
