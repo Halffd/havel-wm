@@ -568,11 +568,20 @@ void havel_wlr_get_view_geometry(void* c_view, int* x, int* y, int* w, int* h) {
             if (y) *y = xdg_view->scene_tree->node.y;
         }
         if (xdg_view->xdg_surface) {
-            // The committed size is what the client actually draws: the
-            // configured size (toplevel->current) is only the size the
-            // compositor asked for - a client may keep its own size.
-            int32_t cw = xdg_view->xdg_surface->current.geometry.width;
-            int32_t ch = xdg_view->xdg_surface->current.geometry.height;
+            // The size the client draws: the committed buffer. The
+            // configured size (toplevel->current) is only what the
+            // compositor asked for - a client may keep its own size, and
+            // the window geometry the client reports (current.geometry)
+            // is often not set at all. The buffer size is what the
+            // window covers on the screen, so it is also what the
+            // decorations have to match.
+            int32_t cw = 0;
+            int32_t ch = 0;
+            struct wlr_surface *surface = xdg_view->xdg_surface->surface;
+            if (surface) {
+                cw = surface->current.buffer_width;
+                ch = surface->current.buffer_height;
+            }
             if (cw <= 0 || ch <= 0) {
                 cw = xdg_view->xdg_surface->toplevel
                     ? xdg_view->xdg_surface->toplevel->current.width : 0;
@@ -593,6 +602,106 @@ void havel_wlr_get_view_geometry(void* c_view, int* x, int* y, int* w, int* h) {
             if (h) *h = xwl->xsurface->height;
         }
     }
+}
+
+// ============================================================================
+// Server-side decorations
+//
+// The decoration plugin draws the title bar, the border and the shadow of a
+// window into a subtree of the window's own scene node. The subtree sits
+// below the client surface, so the decorations never cover the client's
+// content, and it stacks with the window: a window above covers the
+// decorations of the window below, exactly like the window itself.
+// ============================================================================
+
+// The decoration subtree of a view: created on demand and kept until the
+// plugin destroys it (the view's scene node takes it down with the view).
+struct havel_deco_tree {
+    struct wlr_scene_tree *tree;
+    void *view;  // the C++ View the decorations belong to
+    struct wl_listener destroy;
+    struct wl_list link;
+};
+
+static struct wl_list g_deco_trees;
+
+static void deco_tree_handle_destroy(struct wl_listener *listener, void *data) {
+    (void)data;
+    struct havel_deco_tree *deco = wl_container_of(listener, deco, destroy);
+    // The node is going away: leave its destroy signal before wlroots
+    // asserts that no listener is left on it.
+    wl_list_remove(&deco->destroy.link);
+    wl_list_remove(&deco->link);
+    free(deco);
+}
+
+// The decoration subtree of a view, created on first use. The plugin asks
+// again after it destroyed the old one (a geometry or style change
+// redraws the decorations), so the tree is looked up by the view first.
+void* havel_wlr_create_view_deco_tree(void* c_view) {
+    if (!c_view) return NULL;
+
+    struct wlr_scene_tree *view_tree = NULL;
+    void *cpp_view = NULL;
+    enum havel_view_kind kind = *(enum havel_view_kind*)c_view;
+    if (kind == HAVEL_VIEW_XDG) {
+        struct havel_xdg_view *xdg_view = (struct havel_xdg_view*)c_view;
+        view_tree = xdg_view->scene_tree;
+        cpp_view = xdg_view->cpp_view;
+    } else if (kind == HAVEL_VIEW_XWAYLAND) {
+        struct havel_xwayland_view *xwl = (struct havel_xwayland_view*)c_view;
+        view_tree = xwl->scene_tree;
+        cpp_view = xwl->cpp_view;
+    }
+    if (!view_tree || !cpp_view) return NULL;
+
+    struct havel_deco_tree *deco;
+    wl_list_for_each(deco, &g_deco_trees, link) {
+        if (deco->view == cpp_view) {
+            return (void*)deco->tree;
+        }
+    }
+
+    struct wlr_scene_tree *tree = wlr_scene_tree_create(view_tree);
+    if (!tree) return NULL;
+    // Below the client surface: the shadow and the border belong behind
+    // the window content.
+    wlr_scene_node_lower_to_bottom(&tree->node);
+
+    deco = calloc(1, sizeof(*deco));
+    if (!deco) {
+        wlr_scene_node_destroy(&tree->node);
+        return NULL;
+    }
+    deco->tree = tree;
+    deco->view = cpp_view;
+    deco->destroy.notify = deco_tree_handle_destroy;
+    wl_signal_add(&tree->node.events.destroy, &deco->destroy);
+    wl_list_insert(&g_deco_trees, &deco->link);
+    return (void*)tree;
+}
+
+// The view whose decoration is under the point. The hit test runs over
+// the scene graph, so a title bar that another window covers does not
+// match: the window above owns the point.
+void* havel_wlr_view_at_decoration(double lx, double ly) {
+    struct havel_wlr_server *server = g_running_server;
+    if (!server) return NULL;
+
+    double sx = 0.0, sy = 0.0;
+    struct wlr_scene_node *node =
+        wlr_scene_node_at(&server->scene->tree.node, lx, ly, &sx, &sy);
+    if (!node) return NULL;
+
+    for (struct wlr_scene_node *n = node; n; n = n->parent ? &n->parent->node : NULL) {
+        struct havel_deco_tree *deco;
+        wl_list_for_each(deco, &g_deco_trees, link) {
+            if (&deco->tree->node == n) {
+                return deco->view;
+            }
+        }
+    }
+    return NULL;
 }
 
 static void cpp_impl_view_focus(void* view) {
@@ -3325,6 +3434,7 @@ havel_wlr_server_t* havel_wlr_create(void) {
 
     wl_list_init(&server->outputs);
     wl_list_init(&server->layer_surfaces);
+    wl_list_init(&g_deco_trees);
     server->active_workspace = 0;
     server->grab.mode = INTERACTIVE_NONE;  // Initialize grab state
     server->compositing_enabled = true;
@@ -4710,11 +4820,17 @@ uint32_t havel_wlr_capture_view_texture(void* c_view) {
 //
 // *out_pixels is malloc'd (free with havel_wlr_capture_pixels_free);
 // returns 0 with *out_pixels = NULL when capture is not possible.
-// Iterator callback: keep the first buffer node (the toplevel surface).
-static void first_buffer_iter(struct wlr_scene_buffer *buf, int sx, int sy, void *data) {
+// Iterator callback: keep the first CLIENT surface buffer. The view's
+// decoration subtree is a child of the same scene tree and holds plain
+// pixman buffers (title bar, border, shadow); taking the first buffer of
+// the subtree captured the decoration instead of the window, so every
+// Alt-Tab thumbnail came back empty.
+static void first_surface_iter(struct wlr_scene_buffer *buf, int sx, int sy, void *data) {
     (void)sx; (void)sy;
     struct wlr_scene_buffer **out = (struct wlr_scene_buffer**)data;
-    if (!*out) *out = buf;
+    if (*out) return;
+    if (!wlr_scene_surface_try_from_buffer(buf)) return;
+    *out = buf;
 }
 
 bool havel_wlr_capture_view_pixels(void* c_view,
@@ -4733,9 +4849,10 @@ bool havel_wlr_capture_view_pixels(void* c_view,
 
     // The view tree wraps the surface: find its buffer node. (The tree
     // node itself is a TREE, not a BUFFER - the original capture code
-    // checked the tree node and always bailed.)
+    // checked the tree node and always bailed.) Only client surfaces
+    // count: the decoration subtree lives in the same tree.
     struct wlr_scene_buffer *scene_buffer = NULL;
-    wlr_scene_node_for_each_buffer(&scene_tree->node, first_buffer_iter, &scene_buffer);
+    wlr_scene_node_for_each_buffer(&scene_tree->node, first_surface_iter, &scene_buffer);
     if (!scene_buffer) return false;
     struct wlr_scene_surface *scene_surface =
         wlr_scene_surface_try_from_buffer(scene_buffer);
@@ -4951,6 +5068,14 @@ bool havel_wlr_click_pointer(struct havel_wlr_server *server, uint32_t button, b
     uint32_t t = (uint32_t)get_monotonic_time_ms();
     wlr_seat_pointer_notify_button(server->seat, t, button,
         pressed ? WL_POINTER_BUTTON_STATE_PRESSED : WL_POINTER_BUTTON_STATE_RELEASED);
+    if (pressed && server->cpp_server) {
+        // The plugins get the press through the consumption protocol, the
+        // same way a real pointer press reaches them: the dispatch hands
+        // it to the plugins until one of them consumes it, and the
+        // broadcast that follows skips the plugin that consumed it.
+        havel_cpp_on_pointer_button_consumed(server->cpp_server, button,
+                                             server->cursor->x, server->cursor->y);
+    }
     havel_cpp_on_pointer_decoration_button(server->cpp_server, button, pressed,
         (int)server->cursor->x, (int)server->cursor->y);
     havel_cpp_on_pointer_button(server->cpp_server, button, pressed,

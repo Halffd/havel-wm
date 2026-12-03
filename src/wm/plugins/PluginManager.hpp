@@ -124,7 +124,8 @@ public:
     
     void onMouseMotion(int x, int y);
     // Broadcast (no consumption). Releases use this so every plugin sees
-    // the button go up even when another consumed the press.
+    // the button go up even when another consumed the press. A press that
+    // a plugin already consumed is not broadcast to it again.
     void onMouseButton(uint32_t button, bool pressed, int x, int y);
     // Press dispatch with consumption: first plugin that returns true stops
     // the event (the C layer then skips the seat notify). Iteration order
@@ -220,6 +221,8 @@ public:
     int getViewHeight(View* view) override;
     bool getViewScreenGeometry(View* view, int* x, int* y,
                                int* w, int* h) override;
+    void* getViewDecorationTree(View* view) override;
+    View* getViewAtDecoration(int x, int y) override;
     bool isViewFloating(View* view) override;
 
     // Window texture for thumbnails
@@ -299,6 +302,10 @@ private:
 
     // Plugins
     std::vector<std::unique_ptr<Plugin>> m_plugins;
+
+    // The plugin that consumed the last press. The broadcast that follows
+    // the consumption check skips it: it has handled the press already.
+    Plugin* m_mouseConsumer = nullptr;
     
     // Plugin settings cache
     std::unordered_map<std::string, PluginSettings> m_pluginSettings;

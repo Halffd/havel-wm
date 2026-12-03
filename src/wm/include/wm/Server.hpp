@@ -225,6 +225,13 @@ public:
     // client's committed size). The logical geometry can differ: a
     // floating window is placed by the compositor.
     Rect getViewScreenGeometry(View* view);
+    // The decoration subtree of a view: a scene tree inside the window's
+    // own scene node, below the client surface. The server decoration
+    // plugin draws the title bar, the border and the shadow there.
+    void* getViewDecorationTree(View* view);
+    // The view whose decoration is under the point (its title bar), or
+    // null. The hit test runs over the scene graph.
+    View* getViewAtDecoration(int x, int y);
 
     // Move a specific view to a workspace (AltTab's move button)
     void moveViewToWorkspace(View* view, uint32_t ws);

@@ -253,6 +253,52 @@ echo '{"method":"plugin_command","params":{"plugin":"scale","cmd":"move","arg":"
 
 Commands: `toggle`, `open`, `close`, `search <text>`, `select`, `move <workspace>`.
 
+### Window Decorations
+
+Every window gets a title bar (with the window title and the close,
+maximize and minimize buttons), a border and a drop shadow. The
+decorations are drawn inside the window's own scene node: they move with
+the window, a window above covers the decorations of the window below,
+and they never cover the client's content.
+
+The look is configured per plugin and can be changed while the compositor
+runs - from a Havel script:
+
+```havel
+plugin_config("server_decoration", "titleBarHeight", 28)
+plugin_config("server_decoration", "focusedColor", "0.1,0.2,0.3,1")
+plugin_config("server_decoration", "unfocusedColor", "0.1,0.1,0.15,1")
+plugin_config("server_decoration", "textColor", "0.9,0.9,0.9,1")
+plugin_config("server_decoration", "borderWidth", 2)
+plugin_config("server_decoration", "shadow", false)
+```
+
+The same keys work through the IPC `settings` method (the
+`plugin.<plugin>.<key>` form):
+
+```bash
+echo '{"method":"settings","params":{"action":"set","key":"plugin.server_decoration.titleBarHeight","value":"28"}}' | \
+  socat - UNIX-CONNECT:$XDG_RUNTIME_DIR/havel-wm.sock
+```
+
+| Key | Default | Meaning |
+|-----|---------|---------|
+| `titleBarHeight` | 32 | height of the title bar in px (`0` hides it) |
+| `borderWidth` | 1 | thickness of the border in px (`0` hides it) |
+| `fontSize` | 14 | size of the title text in px |
+| `focusedColor` | `0.2,0.3,0.4,1` | title bar and border of the focused window |
+| `unfocusedColor` | `0.15,0.15,0.2,1` | title bar and border of the other windows |
+| `textColor` | `1,1,1,1` | title and button glyphs |
+| `buttonHoverColor` | `0.4,0.4,0.5,1` | button under the pointer |
+| `shadowColor` | `0,0,0,0.4` | drop shadow |
+| `shadow` | `true` | draw the drop shadow |
+| `shadowOffsetX` | 4 | horizontal shadow offset in px |
+| `shadowOffsetY` | 8 | vertical shadow offset in px |
+| `shadowBlur` | 16 | blur steps of the shadow |
+| `buttons` | `true` | draw the window buttons |
+
+Colours are `r,g,b,a` floats in `0..1`.
+
 ---
 
 ## IPC Usage

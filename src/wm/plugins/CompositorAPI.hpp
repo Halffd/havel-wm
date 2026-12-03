@@ -55,6 +55,16 @@ public:
     // asked for. False when the compositor cannot report it.
     virtual bool getViewScreenGeometry(View* view, int* x, int* y,
                                        int* w, int* h) = 0;
+    // The decoration subtree of a view: a scene tree inside the window's
+    // own scene node, below the client surface. The server decoration
+    // plugin draws the title bar, the border and the shadow there: the
+    // decorations stack with the window and never cover its content.
+    // NULL when the view has no scene node yet.
+    virtual void* getViewDecorationTree(View* view) = 0;
+    // The view whose decoration is under the point (its title bar), or
+    // null. The hit test runs over the scene graph, so a title bar that
+    // another window covers does not match.
+    virtual View* getViewAtDecoration(int x, int y) = 0;
 
     // Window texture for thumbnails (returns OpenGL texture ID, 0 if not available)
     virtual uint32_t getViewTextureId(View* view) = 0;

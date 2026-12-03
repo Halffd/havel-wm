@@ -24,12 +24,11 @@ import argparse
 import json
 import os
 import re
-import shutil
 import socket
-import subprocess
 import sys
-import tempfile
 import time
+
+from framebuffer import capture, magenta_bbox
 
 OVERVIEW_RE = re.compile(
     r"\[ScalePlugin\] overview-begin windows=(\d+) output=(\d+)x(\d+) workspace=(\d+)"
@@ -169,39 +168,6 @@ def plugin_command(sock, cmd, arg="", request_id=1):
     return result
 
 
-def _dominant_run(histogram, peak):
-    """The longest contiguous index range with a substantial pixel count.
-
-    The framebuffer holds more than the probe window: the panel draws
-    icons and the metrics overlay draws a graph, and a few of those
-    pixels fall into the probe's colour range. The window itself is a
-    solid block, so its columns and rows carry far more pixels than the
-    noise - the block is what the probe follows.
-    """
-    if not histogram:
-        return None
-    threshold = max(3, peak // 10)
-    best = None
-    current = None
-    for index, count in sorted(histogram.items()):
-        if count >= threshold:
-            if current is None:
-                current = [index, index]
-            else:
-                current[1] = index
-        else:
-            if current is not None and (
-                best is None or current[1] - current[0] > best[1] - best[0]
-            ):
-                best = current
-            current = None
-    if current is not None and (
-        best is None or current[1] - current[0] > best[1] - best[0]
-    ):
-        best = current
-    return tuple(best) if best else None
-
-
 def capture_probe(display):
     """Return (pixel count, bbox) of the magenta probe window, or None.
 
@@ -209,53 +175,7 @@ def capture_probe(display):
     performance metrics overlay draws a red FPS graph in the top-left
     corner, and a red probe window would be lost in it.
     """
-    if not shutil.which("grim"):
-        return None
-    try:
-        from PIL import Image
-    except ImportError:
-        return None
-
-    handle, path = tempfile.mkstemp(suffix=".png", prefix="havel-present-")
-    os.close(handle)
-    try:
-        env = dict(os.environ, WAYLAND_DISPLAY=display)
-        proc = subprocess.run(
-            ["grim", path],
-            env=env,
-            timeout=120,
-            stdout=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL,
-        )
-        if proc.returncode != 0:
-            return None
-        image = Image.open(path).convert("RGB")
-        pixels = image.load()
-        width, height = image.size
-        columns = {}
-        rows = {}
-        count = 0
-        for y in range(height):
-            for x in range(width):
-                r, g, b = pixels[x, y]
-                # Magenta, full brightness or dimmed by the overview
-                # overlay: red and blue clearly above green.
-                if r > 40 and b > 40 and g < 70 and g * 2 < r and g * 2 < b:
-                    count += 1
-                    columns[x] = columns.get(x, 0) + 1
-                    rows[y] = rows.get(y, 0) + 1
-        if count == 0:
-            return (0, None)
-        x_range = _dominant_run(columns, max(columns.values()))
-        y_range = _dominant_run(rows, max(rows.values()))
-        if not x_range or not y_range:
-            return (count, None)
-        return (count, (x_range[0], y_range[0], x_range[1], y_range[1]))
-    finally:
-        try:
-            os.unlink(path)
-        except OSError:
-            pass
+    return magenta_bbox(capture(display))
 
 
 def wait_probe_at(display, target, tolerance=12, timeout_s=30):

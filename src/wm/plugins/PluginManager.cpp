@@ -388,6 +388,11 @@ bool PluginManager::pluginCommand(const std::string& pluginName, const std::stri
 
 void PluginManager::onMouseButton(uint32_t button, bool pressed, int x, int y) {
     for (auto& plugin : m_plugins) {
+        // The plugin that consumed the press has handled it already: the
+        // broadcast that follows the consumption check must not hand it
+        // the same press a second time (a maximize button toggled twice
+        // cancels itself out).
+        if (pressed && plugin.get() == m_mouseConsumer) continue;
         plugin->onMouseButton(button, pressed, x, y);
     }
 }
@@ -397,8 +402,12 @@ bool PluginManager::dispatchMouseButton(uint32_t button, bool pressed, int x, in
         onMouseButton(button, pressed, x, y);
         return false;
     }
+    // A new press: no plugin has consumed it yet.
+    m_mouseConsumer = nullptr;
     for (auto& plugin : m_plugins) {
         if (plugin && plugin->onMouseButton(button, pressed, x, y)) {
+            LOG_DEBUG("[PluginManager] press consumed by %s", plugin->name());
+            m_mouseConsumer = plugin.get();
             return true;
         }
     }
@@ -611,6 +620,18 @@ bool PluginManager::isViewFloating(View* view) {
     if (!m_server || !view) return false;
     (void)m_server;
     return view->isFloating();
+}
+
+void* PluginManager::getViewDecorationTree(View* view) {
+    if (!m_server || !view) return nullptr;
+    auto* server = static_cast<Server*>(m_server);
+    return server->getViewDecorationTree(view);
+}
+
+View* PluginManager::getViewAtDecoration(int x, int y) {
+    if (!m_server) return nullptr;
+    auto* server = static_cast<Server*>(m_server);
+    return server->getViewAtDecoration(x, y);
 }
 
 uint32_t PluginManager::getViewTextureId(View* view) {

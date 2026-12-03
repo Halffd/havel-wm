@@ -68,9 +68,17 @@
     "enabled": true,
     "titleBarHeight": 32,
     "borderWidth": 1,
+    "fontSize": 14,
     "focusedColor": "0.2,0.3,0.4,1.0",
     "unfocusedColor": "0.15,0.15,0.2,1.0",
-    "textColor": "1.0,1.0,1.0,1.0"
+    "textColor": "1.0,1.0,1.0,1.0",
+    "buttonHoverColor": "0.4,0.4,0.5,1.0",
+    "shadow": true,
+    "shadowColor": "0.0,0.0,0.0,0.4",
+    "shadowOffsetX": 4,
+    "shadowOffsetY": 8,
+    "shadowBlur": 16,
+    "buttons": true
   },
   
   "draw": {

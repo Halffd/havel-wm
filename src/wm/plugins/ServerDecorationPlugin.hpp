@@ -12,26 +12,29 @@ namespace havel {
  * Server-side window decoration
  * Provides title bars, borders, and window controls
  */
-// Decoration theme: configurable colours and sizes (Wayfire's
-// deco_theme_t pattern — a single theme object the renderer reads).
+// Decoration theme: the colours and sizes the decorations are drawn
+// with. Every field is a runtime value: a script restyles the
+// decorations while the compositor runs.
+//
+//   plugin_config("server_decoration", "focusedColor", "0.1,0.2,0.3,1")
+//
+// Colours are "r,g,b,a" floats in 0..1, the sizes are pixels.
 struct DecorationTheme {
-    static constexpr int TITLE_BAR_HEIGHT = 32;
-    // Runtime-configurable (declarative border_size()); a plain constant
-    // would bake the value into every draw call site.
-    static inline int BORDER_WIDTH = 1;
-    static constexpr int CORNER_RADIUS = 8;
+    int titleBarHeight = 32;
+    int borderWidth = 1;
+    int fontSize = 14;
+    int shadowOffsetX = 4;
+    int shadowOffsetY = 8;
+    int shadowBlur = 16;
+    bool shadow = true;
+    bool titleBar = true;
+    bool buttons = true;
 
-    static constexpr int SHADOW_OFFSET_X = 4;
-    static constexpr int SHADOW_OFFSET_Y = 8;
-    static constexpr int SHADOW_BLUR = 16;
-    static constexpr float SHADOW_ALPHA = 0.4f;
-
-    // Colours (RGBA 0..1)
-    static inline constexpr std::array<float, 4> FOCUSED_BG   = {0.2f, 0.3f, 0.4f, 1.0f};
-    static inline constexpr std::array<float, 4> UNFOCUSED_BG = {0.15f, 0.15f, 0.2f, 1.0f};
-    static inline constexpr std::array<float, 4> TEXT_COLOR   = {1.0f, 1.0f, 1.0f, 1.0f};
-    static inline constexpr std::array<float, 4> BUTTON_HOVER = {0.4f, 0.4f, 0.5f, 1.0f};
-    static inline constexpr std::array<float, 4> SHADOW_COLOR = {0.0f, 0.0f, 0.0f, 0.4f};
+    std::array<float, 4> focusedBg   = {0.2f, 0.3f, 0.4f, 1.0f};
+    std::array<float, 4> unfocusedBg = {0.15f, 0.15f, 0.2f, 1.0f};
+    std::array<float, 4> textColor   = {1.0f, 1.0f, 1.0f, 1.0f};
+    std::array<float, 4> buttonHover = {0.4f, 0.4f, 0.5f, 1.0f};
+    std::array<float, 4> shadowColor = {0.0f, 0.0f, 0.0f, 0.4f};
 };
 
 struct WindowDecoration {
@@ -41,7 +44,7 @@ struct WindowDecoration {
     bool maximized = false;            // Is window maximized
     bool minimized = false;            // Is window minimized
     bool fullscreen = false;           // Is window fullscreen
-    int x = 0, y = 0;                  // Window position
+    int x = 0, y = 0;                  // Window position on screen
     int width = 0, height = 0;         // Window size
     uint32_t workspace = 0;            // Workspace ID
 
@@ -63,8 +66,16 @@ enum class DecoButton {
 /**
  * Server-Side Decoration Plugin
  *
- * Implements server-side window decorations using the
- * xdg_decoration or wlr_server_decoration protocol.
+ * Draws the title bar, the border and the shadow of every window.
+ *
+ * The decorations are drawn into a subtree of the window's own scene
+ * node (below the client surface), not into the overlay layer:
+ *   - they stack with their window, so a window above covers the
+ *     decorations of the window below, like the window itself
+ *   - they never cover the client's content (the shadow and the border
+ *     are drawn outside the client area)
+ *   - they follow the window while it moves, because they live in the
+ *     window's scene node
  *
  * Features:
  * - Title bar with window title
@@ -78,7 +89,7 @@ enum class DecoButton {
 class ServerDecorationPlugin : public Plugin {
 public:
     const char* name() const override { return "server_decoration"; }
-    const char* version() const override { return "0.1.0"; }
+    const char* version() const override { return "0.2.0"; }
 
     void init(CompositorAPI* api) override;
     void fini() override;
@@ -95,26 +106,34 @@ public:
 
 private:
     CompositorAPI* m_api = nullptr;
-    std::unordered_map<void*, WindowDecoration> m_decorations;
+
+    // One entry per window: the decoration state, the subtree the
+    // decorations are drawn into and the signature of what is drawn.
+    struct Decoration {
+        WindowDecoration deco;
+        wlr_scene_tree_t* tree = nullptr;
+        uint64_t sig = ~0ull;
+    };
+    std::unordered_map<void*, Decoration> m_decorations;
+
+    // The theme the decorations are drawn with. A script changes it
+    // through plugin_config("server_decoration", key, value).
+    DecorationTheme m_theme;
+    // Bumped whenever the theme changes: every decoration is redrawn.
+    uint64_t m_themeVersion = 1;
+
     void* m_hoveredView = nullptr;           // View under mouse
     DecoButton m_hoveredButton = DecoButton::None;  // Currently hovered button
     int m_mouseX = 0, m_mouseY = 0;          // Last mouse position
 
-    // Decoration manager global (for protocol)
-    void* m_decorationManager = nullptr;
+    uint64_t decorationSignature(const WindowDecoration& deco) const;
+    void redrawDecoration(OverlayRenderer* renderer, void* viewPtr,
+                          Decoration& entry, uint64_t sig);
+    void destroyDecorationTree(Decoration& entry);
+    bool inTitleBar(const WindowDecoration& deco, int mx, int my) const;
 
-    // Persistent decoration subtree: decorations are state-static content
-    // and MUST NOT redraw per frame (per-frame redraw re-damages the
-    // output and spins the render loop - observed live: CPU-bound loop
-    // starving IPC and input). Redraw only when the window signature
-    // (geometry/focus/state/title set) changes.
-    wlr_scene_tree_t* m_decoTree = nullptr;
-    uint64_t m_decoSig = ~0ull;
-
-    uint64_t decorationSignature() const;
     void renderTitleBar(OverlayRenderer* renderer, const WindowDecoration& deco);
     void renderShadow(OverlayRenderer* renderer, const WindowDecoration& deco);
-    void renderRoundedCorners(OverlayRenderer* renderer, const WindowDecoration& deco);
     void renderBorder(OverlayRenderer* renderer, const WindowDecoration& deco);
     void renderButtons(OverlayRenderer* renderer, const WindowDecoration& deco);
 

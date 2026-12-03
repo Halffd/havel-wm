@@ -5,7 +5,7 @@
 #include <ui/lock/ScreenLock.hpp>
 #include <wm/Layout.hpp>
 #include <wm/plugins/Plugins.hpp>
-#include <wm/plugins/ServerDecorationPlugin.hpp>
+#include <wm/plugins/PluginConfig.hpp>
 #include <wm/core/WindowGroupManager.hpp>
 #include <shell/IPCServer.hpp>
 #include "core/CoreWindowManager.hpp"
@@ -1663,9 +1663,13 @@ void Server::setGaps(int px) {
 void Server::setBorderWidth(int px) {
     if (px < 0) px = 0;
     if (px > 40) px = 40;
-    DecorationTheme::BORDER_WIDTH = px;
+    // The decoration plugin owns the border width. The value goes
+    // through the plugin config, the same store plugin_config() writes
+    // to, so both script paths end up in one place.
+    PluginConfig::getInstance().setValue("server_decoration", "borderWidth",
+                                         std::to_string(px));
+    m_pluginManager.reloadPluginSettings("server_decoration");
     LOG_INFO("[Config] border_size -> %d", px);
-    // Decorations redraw from the theme each pass; nothing to invalidate.
 }
 
 void Server::addFloatingRule(const std::string& appId) {
@@ -1955,6 +1959,16 @@ Rect Server::getViewScreenGeometry(View* view) {
         if (h <= 0) h = logical.h;
     }
     return Rect{x, y, w, h};
+}
+
+void* Server::getViewDecorationTree(View* view) {
+    if (!view || !view->nativeHandle()) return nullptr;
+    return havel_wlr_create_view_deco_tree(view->nativeHandle());
+}
+
+View* Server::getViewAtDecoration(int x, int y) {
+    void* cpp_view = havel_wlr_view_at_decoration((double)x, (double)y);
+    return static_cast<View*>(cpp_view);
 }
 
 // ============================================================================

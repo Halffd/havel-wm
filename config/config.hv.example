@@ -126,6 +126,27 @@ plugin_config("zoom", "custom_y", "-1")
 // zoom("in", 0)
 
 // ---------------------------------------------------------------------
+// Window decorations
+//
+// The title bar, the border and the drop shadow of every window. The
+// colours are "r,g,b,a" floats in 0..1, the sizes are pixels.
+// ---------------------------------------------------------------------
+
+plugin_config("server_decoration", "titleBarHeight", 28) // 0 hides the title bar
+plugin_config("server_decoration", "borderWidth", 1)      // 0 hides the border
+plugin_config("server_decoration", "fontSize", 14)
+plugin_config("server_decoration", "focusedColor", "0.1,0.2,0.3,1")
+plugin_config("server_decoration", "unfocusedColor", "0.1,0.1,0.15,1")
+plugin_config("server_decoration", "textColor", "0.9,0.9,0.9,1")
+plugin_config("server_decoration", "buttonHoverColor", "0.4,0.4,0.5,1")
+plugin_config("server_decoration", "shadow", true)
+plugin_config("server_decoration", "shadowColor", "0,0,0,0.4")
+plugin_config("server_decoration", "shadowOffsetX", 4)
+plugin_config("server_decoration", "shadowOffsetY", 8)
+plugin_config("server_decoration", "shadowBlur", 16)
+plugin_config("server_decoration", "buttons", true)
+
+// ---------------------------------------------------------------------
 // Scripting / introspection (also reachable from havel-repl)
 //
 //   reload_config()          re-run this file (old keybinds are dropped

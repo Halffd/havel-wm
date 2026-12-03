@@ -669,6 +669,28 @@ overview) accepts:
 | `select` | - | focus the selected window and close the overview |
 | `move` | workspace | move the selected window to that workspace (0-based) |
 
+### settings
+Read or write a compositor setting. The value is always a string.
+
+**Parameters:**
+```json
+{"method":"settings","params":{"action":"set","key":"gamma","value":"1.2"}}
+{"method":"settings","params":{"action":"get","key":"gamma"}}
+{"method":"settings","params":{"action":"list"}}
+```
+
+A key of the form `plugin.<plugin>.<key>` writes a plugin setting and
+applies it to the running plugin. This is the path the Havel function
+`plugin_config(<plugin>, <key>, <value>)` takes, so a script and an IPC
+client restyle the same plugin:
+
+```json
+{"method":"settings","params":{"action":"set","key":"plugin.server_decoration.titleBarHeight","value":"28"}}
+{"method":"settings","params":{"action":"set","key":"plugin.server_decoration.focusedColor","value":"0.1,0.2,0.3,1"}}
+```
+
+See the window decoration keys in the README.
+
 ---
 
 ## Notification Commands

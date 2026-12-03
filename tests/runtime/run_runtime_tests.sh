@@ -21,6 +21,8 @@
 #                      answer everything and survive)
 #   5. keys          - zwp_virtual_keyboard_v1 injection: Meta+Return must
 #                      trigger spawn_terminal in the log
+#   7c. decorations - the server-side decorations are visible, they do not
+#                     cover the client and a script restyles them
 #   8. wallpaper      - set_wallpaper via IPC draws a generated pattern and
 #                      clears back to the solid background
 #
@@ -592,6 +594,12 @@ else
     # saw the overlay (measured: the drawn overlay first appeared on the
     # 5th capture, ~4s in). 12s covers that with margin while keeping the
     # post-poll wait (the release that proves the grid clears) bounded.
+    # The frame BEFORE the overlay opens is the reference for the dim
+    # check: the desktop pixels are known from it, so the check does not
+    # depend on how much desktop is visible (the panel grows with the
+    # window count and the window decorations cover part of it).
+    GRID_BEFORE="$(mktemp /tmp/havel-grid-before-XXXXXX.png)"
+    WAYLAND_DISPLAY=wayland-0 grim "$GRID_BEFORE" 2>/dev/null || true
     WAYLAND_DISPLAY=wayland-0 timeout 40 "$INJ" +56 15 w12000 -56 > /dev/null 2>&1 &
     INJ_PID=$!
     GRID_UP="$(mktemp /tmp/havel-grid-up-XXXXXX.png)"
@@ -605,28 +613,21 @@ else
     GRID_BEST=0
     for _ in $(seq 1 30); do
         WAYLAND_DISPLAY=wayland-0 grim "$GRID_TMP" 2>/dev/null || { sleep 0.3; continue; }
-        read -r PP DD <<EOF
-$(python3 - "$GRID_TMP" <<'PPPY' 2>/dev/null || echo "0 0"
-import sys
-from PIL import Image
-from collections import Counter
-im = Image.open(sys.argv[1]).convert('RGB')
-px = im.load(); w, h = im.size
-c = Counter(px[x, y] for x in range(0, w, 2) for y in range(0, h, 2))
-def near(t, tol=6):
-    return sum(n for k, n in c.items() if all(abs(k[i] - t[i]) <= tol for i in range(3)))
-print(near((33, 33, 43)), near((7, 7, 11)))
-PPPY
-)
-EOF
-        SCORE=$(( ${PP:-0} + ${DD:-0} ))
+        PP=0; DD=0
+        if SCORE_LINE=$(python3 tests/runtime/alttab_probe.py score "$GRID_BEFORE" "$GRID_TMP" 2>/dev/null); then
+            PP=$(echo "$SCORE_LINE" | grep -o 'panel=[0-9]*' | cut -d= -f2)
+            DD=$(echo "$SCORE_LINE" | grep -o 'dimmed=[0-9]*' | cut -d= -f2)
+        fi
+        PP=${PP:-0}; DD=${DD:-0}
+        SCORE=$(( PP + DD ))
         if [ "$SCORE" -gt "$GRID_BEST" ]; then
-            GRID_BEST="$SCORE"
+            GRID_BEST=$SCORE
             cp "$GRID_TMP" "$GRID_UP" 2>/dev/null
         fi
-        # Both layers clear of their thresholds (panel 2304, dim 46080):
-        # wait for the animation to finish rather than catching it mid-way.
-        if [ "${PP:-0}" -ge 30000 ] && [ "${DD:-0}" -ge 60000 ]; then break; fi
+        # Both layers clear of their thresholds (panel 2304, dim 10% of the
+        # desktop): wait for the animation to finish rather than catching
+        # it mid-way.
+        if [ "$PP" -ge 30000 ] && [ "$DD" -ge 5000 ]; then break; fi
         sleep 0.3
     done
     rm -f "$GRID_TMP"
@@ -655,37 +656,18 @@ CLEAR_PY
         sleep 0.5
     done
 
-    GRID_STATS=$(python3 - "$GRID_UP" "$GRID_DOWN" <<'GRID_PY'
-import sys
-from PIL import Image
-from collections import Counter
-up, down = sys.argv[1], sys.argv[2]
-def census(f):
-    im = Image.open(f).convert('RGB')
-    px = im.load(); w, h = im.size
-    c = Counter(px[x, y] for x in range(0, w, 2) for y in range(0, h, 2))
-    return c, (w // 2) * (h // 2)
-def near(c, target, tol=6):
-    return sum(n for k, n in c.items() if all(abs(k[i] - target[i]) <= tol for i in range(3)))
-try:
-    c, total = census(up)
-except Exception as e:
-    print("dim=0 panel=0 cell=0 sel=0 total=1 gone=0"); sys.exit(0)
-dim   = near(c, (7, 7, 11))       # desktop under the 0.7 dim
-panel = near(c, (33, 33, 43))     # overlay panel
-cell  = near(c, (40, 40, 51))     # unselected cell
-sel   = near(c, (64, 82, 108))    # selected cell
-try:
-    c2, _ = census(down)
-    gone = 1 if (near(c2, (33, 33, 43)) < 50 and near(c2, (64, 82, 108)) < 50) else 0
-except Exception:
-    gone = 0
-print("dim=%d panel=%d cell=%d sel=%d total=%d gone=%d" % (dim, panel, cell, sel, total, gone))
-GRID_PY
-)
+    # The layer census comes from the helper: the desktop dimming is
+    # measured against the frame captured before the overlay opened, so
+    # the count does not depend on how much desktop is visible.
+    GRID_STATS=$(python3 tests/runtime/alttab_probe.py stats "$GRID_BEFORE" "$GRID_UP" "$GRID_DOWN" 2>/dev/null || echo "dim=0 panel=0 cell=0 sel=0 total=1 gone=0 red=0 desktop=1")
     G() { echo "$GRID_STATS" | grep -o "$1=[0-9]*" | head -1 | cut -d= -f2; }
     TOTAL=$(G total); TOTAL=${TOTAL:-1}
-    report $([ "$(G dim)"   -ge $((TOTAL / 5)) ] && echo 0 || echo 1) "overlay dimmed the desktop (dim=$(G dim)/$TOTAL)"
+    DESKTOP=$(G desktop); DESKTOP=${DESKTOP:-1}
+    # The dimmed desktop must cover a real part of the visible desktop:
+    # a tenth of it, and never less than a thousand sampled pixels.
+    DIM_MIN=$(( DESKTOP / 10 ))
+    [ "$DIM_MIN" -lt 1000 ] && DIM_MIN=1000
+    report $([ "$(G dim)" -ge "$DIM_MIN" ] && echo 0 || echo 1) "overlay dimmed the desktop (dimmed=$(G dim)/$DESKTOP desktop px)"
     report $([ "$(G panel)" -ge $((TOTAL / 100)) ] && echo 0 || echo 1) "switcher panel drawn (panel=$(G panel))"
     report $([ "$(G cell)"  -ge $((TOTAL / 200)) ] && echo 0 || echo 1) "switcher cells drawn (cells=$(G cell))"
     report $([ "$(G sel)"   -ge $((TOTAL / 200)) ] && echo 0 || echo 1) "selected cell highlighted (sel=$(G sel))"
@@ -694,13 +676,7 @@ GRID_PY
     # captured content showing in its cell (only when the probe window
     # was spawned). Grid area on 1280x800: panel x 64..1216, y 224..576.
     # REDPX: 0 unless the red probe window was spawned (see above)
-    REDPX=0
-    REDPX=$(python3 -c "
-from PIL import Image
-im = Image.open('$GRID_UP').convert('RGB'); px = im.load(); w, h = im.size
-print(sum(1 for y in range(int(h*0.30), int(h*0.70), 2)
-          for x in range(int(w*0.06), int(w*0.94), 2)
-          if px[x, y][0] > 200 and px[x, y][1] < 80 and px[x, y][2] < 80))" 2>/dev/null || echo 0)
+    REDPX=$(G red); REDPX=${REDPX:-0}
     if [ "$THUMB_RED" -eq 1 ]; then
         report $([ "${REDPX:-0}" -gt 300 ] && echo 0 || echo 1) "window thumbnail rendered in cell (red px: ${REDPX:-err})"
     else
@@ -830,6 +806,55 @@ s.sendall((json.dumps({"jsonrpc":"2.0","id":1,"method":"workspace",
 s.recv(65536)
 WSBACK
     kill $PRESENT_PIDS 2>/dev/null
+fi
+
+# ---------------------------------------------------------------- phase 7c
+echo "--- phase 7c: window decorations"
+# The decorations of a window (title bar, border, shadow) are drawn into the
+# window's own scene node: they stack with the window and never cover the
+# client's content. A script restyles them through the plugin settings path
+# - the same one plugin_config("server_decoration", key, value) takes in a
+# Havel script.
+DECO_RED="$BUILD_DIR/tests/wlred"
+if [ ! -x "$DECO_RED" ]; then
+    skip "window decorations (wlred probe not built)"
+else
+    DECO_PIDS=""
+    WAYLAND_DISPLAY=wayland-0 setsid "$DECO_RED" magenta </dev/null >/dev/null 2>&1 &
+    DECO_PIDS="$DECO_PIDS $!"
+    DECO_MAPS=$(grep -acE "View mapped=true" "$LOG")
+    DECO_UP=1
+    for _ in $(seq 1 150); do
+        if [ "$(grep -acE 'View mapped=true' "$LOG")" -ge $((DECO_MAPS + 1)) ]; then
+            DECO_UP=0; break
+        fi
+        sleep 0.2
+    done
+    if [ "$DECO_UP" -ne 0 ]; then
+        report 1 "probe window mapped for the decoration check"
+    else
+        DECO_OUT="$(mktemp /tmp/havel-deco-XXXXXX.txt)"
+        if python3 tests/runtime/decoration_probe.py --log "$LOG" --socket "$SOCK" \
+                > "$DECO_OUT" 2>&1; then
+            DECO_RC=0
+        else
+            DECO_RC=1
+        fi
+        DECO_CHECKS=0
+        while IFS= read -r DECO_LINE; do
+            case "$DECO_LINE" in
+                PASS\ *) report 0 "decorations: ${DECO_LINE#PASS }"
+                        DECO_CHECKS=$((DECO_CHECKS+1)) ;;
+                FAIL\ *) report 1 "decorations: ${DECO_LINE#FAIL }"
+                        DECO_CHECKS=$((DECO_CHECKS+1)) ;;
+            esac
+        done < "$DECO_OUT"
+        # A probe that died before its first check must not look green.
+        [ "$DECO_CHECKS" -gt 0 ] || report 1 "decoration probe produced no result"
+        grep -E "^FAIL" "$DECO_OUT" || true
+        rm -f "$DECO_OUT"
+    fi
+    kill $DECO_PIDS 2>/dev/null
 fi
 
 # ---------------------------------------------------------------- phase 8

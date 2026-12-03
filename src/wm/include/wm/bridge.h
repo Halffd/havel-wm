@@ -204,6 +204,16 @@ void havel_wlr_set_view_size(void* c_view, int w, int h);
 // client's committed size. The C++ View only carries the logical geometry
 // (the size the client asked for), which is not where the window sits.
 void havel_wlr_get_view_geometry(void* c_view, int* x, int* y, int* w, int* h);
+// The decoration subtree of a view: a scene tree inside the window's own
+// scene node, below the client surface. The server decoration plugin
+// draws the title bar, the border and the shadow there, so the
+// decorations stack with the window and never cover its content.
+// Returns the opaque scene tree handle (NULL on failure).
+void* havel_wlr_create_view_deco_tree(void* c_view);
+// The view whose decoration is under the point (its title bar), or NULL.
+// The hit test runs over the scene graph: a title bar that another window
+// covers does not match.
+void* havel_wlr_view_at_decoration(double lx, double ly);
 void havel_wlr_close_view(void* c_view);
 void havel_wlr_set_view_fullscreen(void* c_view, bool fullscreen);
 void havel_wlr_minimize_view(void* c_view);
