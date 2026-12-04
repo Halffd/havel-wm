@@ -261,11 +261,16 @@ void CoreWindowManager::toggleMaximize(Window* window) {
 
 void CoreWindowManager::fullscreenWindow(Window* window, bool fullscreen) {
     if (!window) return;
-    
+
     window->setFullscreen(fullscreen);
-    
-    if (m_server) {
-        // Server handles actual fullscreen via wlroots
+
+    // Push to the native view - same model/native split as moveWindow:
+    // without this, the IPC fullscreen command flips the model flag but
+    // the X/XDG surface never gets the state change (observed live: an
+    // X window stayed 300x200 at its cascade spot with fullscreen=true
+    // in the model).
+    if (m_server && window->view() && window->view()->nativeHandle()) {
+        havel_wlr_set_view_fullscreen(window->view()->nativeHandle(), fullscreen);
     }
 }
 
@@ -301,9 +306,17 @@ void CoreWindowManager::closeWindow(uint64_t id) {
 
 void CoreWindowManager::moveWindow(Window* window, int x, int y) {
     if (!window) return;
-    
+
     window->move(x, y);
-    
+
+    // Push to the native view: window->move only mutates the C++ model,
+    // and nothing else re-syncs it (m_onMove has no setter wired, and
+    // the model geometry is NOT the compositor's) - observed live: an
+    // IPC move updated the model while the X/scene window stayed put.
+    if (m_server && window->view()) {
+        m_server->setViewPosition(window->view(), x, y, false);
+    }
+
     if (m_onMove) {
         m_onMove(window);
     }
@@ -312,6 +325,12 @@ void CoreWindowManager::moveWindow(Window* window, int x, int y) {
 void CoreWindowManager::resizeWindow(Window* window, int w, int h) {
     if (!window) return;
     window->resize(w, h);
+
+    // Same model/native split as moveWindow: apply to the real view or
+    // the X client never receives the configure and keeps its size.
+    if (m_server && window->view()) {
+        m_server->setViewSize(window->view(), w, h, false);
+    }
 }
 
 void CoreWindowManager::setWindowGeometry(Window* window, int x, int y, int w, int h) {

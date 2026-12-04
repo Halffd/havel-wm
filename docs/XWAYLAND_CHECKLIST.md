@@ -130,3 +130,28 @@ tr '\0' '\n' < /proc/$(pgrep -x havel-wm)/environ | grep DISPLAY   # 1.2
   runtime rebind (needs override-redirect + surface-rebinding X
   clients), 4.1/4.2 client-level input on DRM, 6.5 (cosmetic)
 - Runtime harness: 74 passed, 0 failed, 0 skipped
+
+## Live verification round (2026-12-04, headless, X clients xred/xkey)
+
+Re-tested with real X clients (tests/runtime/xred.c + an xkey clone that
+paints on Expose/ConfigureNotify and prints KeyPress). Results, honest:
+
+| Area | Method | Result |
+|---|---|---|
+| Map + model | spawn xred; `get_windows` lists it with title | PASS |
+| Screenshot of X window | `grim` + pixel scan: red rect exactly at the window's position/size | PASS |
+| **Move (IPC/script)** | `move(id, x, y)` | **BUG FOUND+FIXED**: only mutated the C++ model; `CoreWindowManager::moveWindow` never pushed to native. Fixed to call `Server::setViewPosition` — after the fix XGetGeometry reports the requested position and the scene follows |
+| **Resize (IPC/script)** | `resize(id, w, h)` | **BUG FOUND+FIXED** (same model/native split) → after fix XGetGeometry reports the requested size. **BUT** the compositor's rendered output keeps the ORIGINAL buffer size (X pixmap IS the new size — verified via XGetImage; render stays 300x200 while XGetGeometry says 500x400). XWayland surface commit/buffer-update path is not picking up the client's new content. OPEN BUG, evidence logged in session |
+| Fullscreen (IPC) | `set_window_fullscreen` | **BUG FOUND+FIXED**: model-only before; `CoreWindowManager::fullscreenWindow` now calls `havel_wlr_set_view_fullscreen` — after the fix `_NET_WM_STATE` shows `_NET_WM_STATE_FULLSCREEN` (render follows the same stale-buffer issue as resize) |
+| Click-to-focus | `warp_cursor` over the X window + injected `click_pointer` down/up | PASS at the compositor level: `wlr_xwayland_surface_activate` fires for the right view, seat keyboard enter lands. X's `_NET_ACTIVE_WINDOW` reports XWayland's EWMH agent window (0x200005) instead of the client — cosmetic/protocol-level mismatch, focus works |
+| Keyboard delivery to X client | `io.injectKey` (Wayland virtual keyboard) vs `xdotool key` (direct X) | **OPEN**: direct-X injection reaches the client; Wayland-side keys reach the compositor key handler (logged keysyms) but never arrive at the focused X client. Seat↔XWayland keyboard focus translation incomplete — checklist 4.2 stays OPEN |
+| Titlebar drag (mouse) | press on deco titlebar + `warp_cursor` motion + release | PASS — window followed the drag (XGetGeometry moved 60,60 → 268,166) |
+| `scroll_pointer` | warp + injected axis | IPC accepted; client has no scroll handler, no assertion (no crash, no stuck state) |
+| Ghost decoration after close | close client; pixel scan of the old titlebar area | **BUG FOUND (open)**: a 200x40 strip of the closed window's decoration stays rendered at its last position; `destroyDecorationTree` runs but the strip persists — deco scene node cleanup incomplete |
+| Shutdown | kill compositor | PASS — Xwayland exits with it (1.5 re-confirmed) |
+
+Fixes from this round live in `src/wm/core/CoreWindowManager.cpp`
+(moveWindow/resizeWindow/fullscreenWindow now push the native call).
+The two open XWayland bugs above need XWayland-protocol-level
+investigation (surface commit/buffer import and seat keyboard focus
+translation) and are recorded here so they are not re-discovered.
