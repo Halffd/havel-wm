@@ -727,6 +727,34 @@ DOWN_PY
     report $([ "${CLEAR:-0}" -eq 1 ] && echo 0 || echo 1) "grid cleared after the modifier lifts (down_panel=$DOWNPANEL)"
     rm -f "$GRID_UP" "$GRID_DOWN"
     kill $GRID_PIDS 2>/dev/null
+    # setsid forks: $! was the setsid pid, the probe itself runs with a
+    # different pid and survives a kill on the wrong pid (observed: the
+    # wlred window stayed in the model into phase 7b and the probe then
+    # counted two). Kill the probe by name as well. PRESENT_RED only
+    # exists inside phase 7b - guard it.
+    pkill -f "${REDPROBE:-/build/tests/wlred}" 2>/dev/null
+    pkill -x wlred 2>/dev/null
+    # Wait for the killed clients' windows to leave the model: phase 7b
+    # requires exactly ONE wlred window, and under load the destroy of
+    # the killed probe processed AFTER phase 7b spawned its own (the
+    # probe then saw two and failed). Poll the live window list over IPC.
+    for _ in $(seq 1 50); do
+        LEFT=$(HAVEL_IPC_SOCKET="$SOCK" python3 - <<'PYEOF'
+import json, os, socket
+path = os.environ["HAVEL_IPC_SOCKET"]
+try:
+    s = socket.socket(socket.AF_UNIX); s.settimeout(4); s.connect(path)
+    s.sendall(json.dumps({"jsonrpc":"2.0","id":1,"method":"get_windows","params":{}}).encode() + b"\n")
+    d = json.loads(s.recv(65536).decode())
+    wins = d.get("result", [])
+    print(sum(1 for w in wins if w.get("appId") == "wlred" or w.get("app_id") == "wlred"))
+except Exception:
+    print(0)
+PYEOF
+)
+        [ "${LEFT:-1}" -eq 0 ] && break
+        sleep 0.2
+    done
 fi
 
 # ---------------------------------------------------------------- phase 7b
@@ -806,6 +834,7 @@ s.sendall((json.dumps({"jsonrpc":"2.0","id":1,"method":"workspace",
 s.recv(65536)
 WSBACK
     kill $PRESENT_PIDS 2>/dev/null
+    pkill -x wlred 2>/dev/null  # setsid fork: $! may not be the probe's pid
 fi
 
 # ---------------------------------------------------------------- phase 7c
@@ -855,10 +884,31 @@ else
         rm -f "$DECO_OUT"
     fi
     kill $DECO_PIDS 2>/dev/null
+    pkill -x wlred 2>/dev/null  # setsid fork: $! may not be the probe's pid
 fi
 
 # ---------------------------------------------------------------- phase 8
 echo "--- phase 8: wallpaper behind windows"
+# The wallpaper 'cleared' check counts magenta pixels frame-wide: a live
+# wlred probe window IS magenta and would be counted as residue. Wait
+# until no wlred window is left before the phase starts.
+for _ in $(seq 1 50); do
+    LEFT=$(HAVEL_IPC_SOCKET="$SOCK" python3 - <<'PYEOF'
+import json, os, socket
+path = os.environ["HAVEL_IPC_SOCKET"]
+try:
+    s = socket.socket(socket.AF_UNIX); s.settimeout(4); s.connect(path)
+    s.sendall(json.dumps({"jsonrpc":"2.0","id":1,"method":"get_windows","params":{}}).encode() + b"\n")
+    d = json.loads(s.recv(65536).decode())
+    wins = d.get("result", [])
+    print(sum(1 for w in wins if w.get("appId") == "wlred" or w.get("app_id") == "wlred"))
+except Exception:
+    print(0)
+PYEOF
+)
+    [ "${LEFT:-1}" -eq 0 ] && break
+    sleep 0.2
+done
 # The wallpaper used to be unreachable (no command, no renderer call) -
 # this phase exercises the IPC path end to end with its own pattern, so it
 # does not depend on files in $HOME.
