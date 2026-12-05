@@ -118,6 +118,15 @@ zoom("in")  zoom("out")  zoom("reset")  zoom("toggle")
 zoom("push_start")  zoom("push_end")    // hold-to-zoom
 zoom("mode", "lens")                    // lens | strip | custom | fullscreen
 workspace(n)  workspace_next()  workspace_prev()   // get_workspace() follows
+move_to_workspace(id, ws)             // send a window to a workspace
+set_window_opacity(id, 0.8)           // true on success, false if no window
+set_window_fullscreen(id, true)
+set_window_always_on_top(id, true)
+warp_cursor(x, y)  click_pointer(btn, pressed)  scroll_pointer("down", 2)
+pointer_position()                    // {x, y}
+set_output_gamma(i, 1.0)  set_output_brightness(i, 0.9)  set_output_temperature(i, 6500)
+lock_screen()  unlock_screen()  is_screen_locked()  set_idle_lock(seconds)
+get_stats()                           // {uptime_ms, window_count, workspace_count}
 open_path("/home/me/file.txt")      // xdg-open
 reload_config()                     // re-read plugins.json + config.hv
 ```
@@ -339,16 +348,18 @@ full matrix, so a script author knows where the walls are:
 | Capability | Havel script | IPC | Native layer |
 |---|---|---|---|
 | Window move/resize/minimize/maximize/restore/close/focus | ✓ | ✓ | verified |
-| Fullscreen, opacity, always-on-top (by id) | — | ✓ | verified |
-| move_to_workspace, move_window_relative | — | ✓ | verified |
+| Fullscreen, opacity, always-on-top (by id) | ✓ | ✓ | verified |
+| move_to_workspace (by id) | ✓ | ✓ | verified |
+| move_window_relative | — | ✓ | verified |
 | Monitors: geometry, primary, enabled | ✓ (`get_monitors`) | ✓ (`get_outputs`) | verified |
 | Live output placement | `monitor_rule` | — | verified |
-| Per-output gamma/brightness/temperature | — | — | bridge exists (`*_for_output`) |
+| Per-output gamma/brightness/temperature | ✓ (`set_output_*`) | — | verified |
 | Output scale | — | — | removed (honesty pass), unimplemented |
 | Zoom (all verbs, per-output index) | ✓ | ✓ | verified |
 | Screenshot (output) | — | ✓ async: result lands in `~/screenshot.png`, path arrives via `$XDG_RUNTIME_DIR/havel-screenshot-result.json` | via grim |
 | Window thumbnail capture | — | — | bridge exists (thumbnail pipeline) |
-| Pointer warp/click/scroll injection | — | ✓ (warp, click, scroll) | verified |
+| Pointer warp/click/scroll injection | ✓ (`warp_cursor`, `click_pointer`, `scroll_pointer`) | ✓ | verified |
+| Pointer position read | ✓ (`pointer_position`) | — | verified |
 | Key injection | ✓ (`io.injectKey`) | — | verified |
 | Cursor read / window-under-cursor | — | — | used internally by hit-testing |
 | Interactive drag trigger | — | — | decoration plugin uses it |
@@ -358,9 +369,9 @@ full matrix, so a script author knows where the walls are:
 | Plugin config (session + persisted variants) | ✓ | ✓ | verified |
 | Notifications: send | ✓ | ✓ | verified |
 | Notifications: close/list | — | close only | daemon tracks toasts internally |
-| Lock screen / unlock / idle-lock | lock only | ✓ | verified |
+| Lock screen / unlock / idle-lock / locked query | ✓ | ✓ | verified |
 | Events (window/workspace/notify streams) | — | ✓ (`subscribe`) | 8 event kinds |
-| Compositor stats/version/keybindings/plugins lists | — | ✓ | verified |
+| Compositor stats/version/keybindings/plugins lists | stats | ✓ | verified |
 | File API (list/info/copy/move/rename/delete/mkdir, path-confined) | — | ✓ | verified |
 | Compositor quit | — | ✓ | `havel_wlr_quit` |
 

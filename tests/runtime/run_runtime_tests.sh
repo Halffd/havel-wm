@@ -23,6 +23,10 @@
 #                      trigger spawn_terminal in the log
 #   7c. decorations - the server-side decorations are visible, they do not
 #                     cover the client and a script restyles them
+#   7d. window rules - a rule matches a window by app id, title, class or
+#                     role and forces floating, size, position and
+#                     workspace; the settings of the windows the rules
+#                     manage are remembered
 #   8. wallpaper      - set_wallpaper via IPC draws a generated pattern and
 #                      clears back to the solid background
 #
@@ -142,7 +146,7 @@ echo "--- phase 0: unit tests (no compositor needed)"
 # Pure unit binaries built alongside the compositor. The font module's
 # test generates its own bitmap font at run time, so it needs nothing
 # from the environment.
-for U in "$BUILD_DIR/test-font" "$BUILD_DIR/test-utilities" "$BUILD_DIR/test-keybinding" "$BUILD_DIR/test-keybinding-manager" "$BUILD_DIR/test-renderer-selection" "$BUILD_DIR/test-app-icons"; do
+for U in "$BUILD_DIR/test-font" "$BUILD_DIR/test-utilities" "$BUILD_DIR/test-keybinding" "$BUILD_DIR/test-keybinding-manager" "$BUILD_DIR/test-renderer-selection" "$BUILD_DIR/test-app-icons" "$BUILD_DIR/test-window-rules"; do
     NAME=$(basename "$U")
     if [ -x "$U" ]; then
         # 60s was too short on a loaded box: a run that stretched to 100
@@ -885,6 +889,47 @@ else
     fi
     kill $DECO_PIDS 2>/dev/null
     pkill -x wlred 2>/dev/null  # setsid fork: $! may not be the probe's pid
+fi
+
+# ---------------------------------------------------------------- phase 7d
+echo "--- phase 7d: window rules"
+# A window rule matches a window by app id, title, class (X11 WM_CLASS) or
+# role (X11 WM_WINDOW_ROLE) and forces floating, size, position and
+# workspace. The probe maps a window of its own app id, reads the forced
+# settings through IPC and maps it again to see the remembered settings.
+# Phase 7c's deco probe window (app_id=wlred, setsid-forked) may outlive
+# its kill under load; the rules probe requires exactly its own
+# wlred-rules window, so wait for the leftovers to drain first.
+for _ in $(seq 1 50); do
+    pgrep -x wlred >/dev/null 2>&1 || break
+    sleep 0.2
+done
+pkill -x wlred 2>/dev/null
+sleep 0.3
+RULES_RED="$BUILD_DIR/tests/wlred"
+if [ ! -x "$RULES_RED" ]; then
+    skip "window rules (wlred probe not built)"
+else
+    RULES_OUT="$(mktemp /tmp/havel-rules-XXXXXX.txt)"
+    if python3 tests/runtime/window_rules_probe.py --socket "$SOCK" \
+            --client "$RULES_RED" --display wayland-0 > "$RULES_OUT" 2>&1; then
+        RULES_RC=0
+    else
+        RULES_RC=1
+    fi
+    RULES_CHECKS=0
+    while IFS= read -r RULES_LINE; do
+        case "$RULES_LINE" in
+            PASS\ *) report 0 "window rules: ${RULES_LINE#PASS }"
+                    RULES_CHECKS=$((RULES_CHECKS+1)) ;;
+            FAIL\ *) report 1 "window rules: ${RULES_LINE#FAIL }"
+                    RULES_CHECKS=$((RULES_CHECKS+1)) ;;
+        esac
+    done < "$RULES_OUT"
+    # A probe that died before its first check must not look green.
+    [ "$RULES_CHECKS" -gt 0 ] || report 1 "window rules probe produced no result"
+    grep -E "^FAIL" "$RULES_OUT" || true
+    rm -f "$RULES_OUT"
 fi
 
 # ---------------------------------------------------------------- phase 8

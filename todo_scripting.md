@@ -1,6 +1,13 @@
 # Scripting gaps — Havel host functions still missing
 
-Derived from the CONFIG.md verification pass: every capability the
+Derived from the CONFIG.md verification pass. **2026-12-05: batch 1
+landed** — window ops by id (`move_to_workspace`, `set_window_opacity`,
+`set_window_fullscreen`, `set_window_always_on_top`), input injection
+(`warp_cursor`, `click_pointer`, `scroll_pointer`, `pointer_position`),
+per-output display (`set_output_gamma/brightness/temperature`) and
+session queries (`unlock_screen`, `is_screen_locked`, `set_idle_lock`,
+`get_stats`). All verified live; 108 harness checks pass (the OpenGL
+smoke remains environment-blocked: no DRM render node here). every capability the
 compositor already has (C bridge function, IPC command, or C++-only
 path) that a config.hv script cannot reach today. Ordering is by
 expected script-author value; each entry names the existing native
@@ -12,17 +19,17 @@ too.
 
 ## Window operations
 
-- [ ] `move_to_workspace(id, ws)` — **native**:
+- [x] `move_to_workspace(id, ws)` — **native**:
       `WindowManager` action → `reparentViewWorkspace`
       (`havel_wlr_reparent_view_workspace`). IPC twin exists
       (`move_to_workspace`).
-- [ ] `set_window_opacity(id, alpha)` — **native**:
+- [x] `set_window_opacity(id, alpha)` — **native**:
       `havel_wlr_set_view_opacity` (Server::setViewOpacity). IPC twin
       exists. Verified working for XDG and X windows.
-- [ ] `set_window_fullscreen(id, on)` — **native**:
+- [x] `set_window_fullscreen(id, on)` — **native**:
       `havel_wlr_set_view_fullscreen` (CoreWindowManager::fullscreen-
       Window, verified: `_NET_WM_STATE_FULLSCREEN` lands).
-- [ ] `set_window_always_on_top(id, on)` — **native**: IPC verified
+- [x] `set_window_always_on_top(id, on)` — **native**: IPC verified
       (model flag flips). Note: it is model-level only today — the flag
       survives, but no re-raise keeps the window above newly mapped
       windows; that keep-on-top behavior is **new** work when scripted.
@@ -37,20 +44,20 @@ too.
 
 ## Input
 
-- [ ] `warp_cursor(x, y)` — **native**: `havel_wlr_warp_pointer`
+- [x] `warp_cursor(x, y)` — **native**: `havel_wlr_warp_pointer`
       (IPC twin verified: decorations and focus react).
-- [ ] `click_pointer(button, pressed)` — **native**:
+- [x] `click_pointer(button, pressed)` — **native**:
       `havel_wlr_click_pointer` (full plugin dispatch chain runs).
 - [ ] `inject_key(keycode)` — already exposed as `io.injectKey`; also
       add `inject_key_combo("ctrl+shift+s")` sugar that maps names →
       evdev codes (the mapping table already exists in keybind's spec
       parser).
-- [ ] `pointer_position()` → {x, y} — **native**:
+- [x] `pointer_position()` → {x, y} — **native**:
       `havel_wlr_get_pointer` / `Server::cursorX/Y`.
 - [ ] `begin_drag(id, mode)` — **native**:
       `havel_wlr_begin_view_drag` (compositor-driven move/resize used
       by decorations).
-- [ ] `scroll_pointer(direction, amount)` — **native**:
+- [x] `scroll_pointer(direction, amount)` — **native**:
       `havel_wlr_scroll_pointer` (IPC twin exists).
 
 ## Screenshots and capture
@@ -71,7 +78,7 @@ too.
 
 ## Outputs
 
-- [ ] `set_output_gamma(index, gamma)` / `set_output_brightness` /
+- [x] `set_output_gamma(index, gamma)` / `set_output_brightness` /
       `set_output_temperature` — **native**: the `*_for_output` bridge
       variants exist (`havel_wlr_set_gamma_for_output` etc.) and are
       currently unreachable from any layer.
@@ -103,11 +110,11 @@ too.
 
 ## Session and notifications
 
-- [ ] `unlock_screen()` — **native**: IPC twin exists; lock_screen has
+- [x] `unlock_screen()` — **native**: IPC twin exists; lock_screen has
       a host fn but unlock does not (a locked script session cannot
       unlock itself).
 - [ ] `close_notification(id)` — **native**: IPC twin exists.
-- [ ] `set_idle_lock(seconds)` — **native**: IPC twin exists.
+- [x] `set_idle_lock(seconds)` — **native**: IPC twin exists.
 - [ ] `notification_count()` / live notification list — **new**: the
       NotificationsPlugin tracks toasts internally; no query exists.
 
@@ -126,7 +133,7 @@ too.
 
 ## Introspection
 
-- [ ] `get_stats()` → {uptime_ms, windows, fps, ...} — **native**: IPC
+- [x] `get_stats()` → {uptime_ms, windows, fps, ...} — **native**: IPC
       twin exists.
 - [ ] `get_version()` → {name, version, wlroots} — **native**: IPC twin
       exists.

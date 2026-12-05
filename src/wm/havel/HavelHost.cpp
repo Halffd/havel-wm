@@ -162,11 +162,67 @@ static int hf_resize(HavelState* H, void*) {
 static int hf_set_floating(HavelState* H, void*) {
     auto* ctx = (HavelCompositorCtx*)havel_getuserdata(H);
     int64_t id = arg_int(H, 0);
-    int floating = havel_toboolean(H, 2);
+    // The boolean is the second argument (index 1). Reading index 2
+    // looked past the arguments, so set_floating(id, true) unfloated the
+    // window instead of floating it.
+    int floating = havel_toboolean(H, 1);
     if (ctx && ctx->server && id >= 0) {
         ctx->server->windowManager().setFloating((uint64_t)id, floating != 0);
     }
     havel_pushnil(H);
+    return HAVEL_OK;
+}
+
+// ---- typed window ops (the IPC twins' paths, minus JSON extraction) ----
+static int hf_set_window_opacity(HavelState* H, void*) {
+    auto* ctx = (HavelCompositorCtx*)havel_getuserdata(H);
+    int64_t id = arg_int(H, 0);
+    double alpha = havel_gettop(H) >= 2 ? havel_tonumber(H, 1) : 1.0;
+    if (ctx && ctx->server && id >= 0) {
+        bool ok = ctx->server->setWindowOpacityById((uint64_t)id, (float)alpha);
+        havel_pushboolean(H, ok ? 1 : 0);
+        return HAVEL_OK;
+    }
+    havel_pushboolean(H, 0);
+    return HAVEL_OK;
+}
+
+static int hf_set_window_fullscreen(HavelState* H, void*) {
+    auto* ctx = (HavelCompositorCtx*)havel_getuserdata(H);
+    int64_t id = arg_int(H, 0);
+    int on = havel_gettop(H) >= 2 ? havel_toboolean(H, 1) : 1;
+    if (ctx && ctx->server && id >= 0) {
+        bool ok = ctx->server->setWindowFullscreenById((uint64_t)id, on != 0);
+        havel_pushboolean(H, ok ? 1 : 0);
+        return HAVEL_OK;
+    }
+    havel_pushboolean(H, 0);
+    return HAVEL_OK;
+}
+
+static int hf_set_window_always_on_top(HavelState* H, void*) {
+    auto* ctx = (HavelCompositorCtx*)havel_getuserdata(H);
+    int64_t id = arg_int(H, 0);
+    int on = havel_gettop(H) >= 2 ? havel_toboolean(H, 1) : 1;
+    if (ctx && ctx->server && id >= 0) {
+        bool ok = ctx->server->setWindowAlwaysOnTopById((uint64_t)id, on != 0);
+        havel_pushboolean(H, ok ? 1 : 0);
+        return HAVEL_OK;
+    }
+    havel_pushboolean(H, 0);
+    return HAVEL_OK;
+}
+
+static int hf_move_to_workspace(HavelState* H, void*) {
+    auto* ctx = (HavelCompositorCtx*)havel_getuserdata(H);
+    int64_t id = arg_int(H, 0);
+    int64_t ws = havel_gettop(H) >= 2 ? arg_int(H, 1) : -1;
+    if (ctx && ctx->server && id >= 0 && ws >= 0) {
+        bool ok = ctx->server->moveWindowToWorkspaceById((uint64_t)id, (uint32_t)ws);
+        havel_pushboolean(H, ok ? 1 : 0);
+        return HAVEL_OK;
+    }
+    havel_pushboolean(H, 0);
     return HAVEL_OK;
 }
 
@@ -182,6 +238,47 @@ static int hf_set_temperature(HavelState* H, void*) {
     auto* ctx = (HavelCompositorCtx*)havel_getuserdata(H);
     int64_t k = arg_int(H, 0);
     if (ctx && ctx->server) ctx->server->setTemperature((int)k);
+    havel_pushnil(H);
+    return HAVEL_OK;
+}
+
+// ---- per-output display (the for_output bridge variants; previously
+// unreachable from any layer) ----
+static int hf_set_output_gamma(HavelState* H, void*) {
+    auto* ctx = (HavelCompositorCtx*)havel_getuserdata(H);
+    int64_t index = arg_int(H, 0);
+    double gamma = havel_gettop(H) >= 2 ? havel_tonumber(H, 1) : 1.0;
+    if (ctx && ctx->server && ctx->server->nativeHandle() && index >= 0) {
+        havel_wlr_set_gamma_for_output(
+            (havel_wlr_server_t*)ctx->server->nativeHandle(),
+            (int)index, (float)gamma);
+    }
+    havel_pushnil(H);
+    return HAVEL_OK;
+}
+
+static int hf_set_output_temperature(HavelState* H, void*) {
+    auto* ctx = (HavelCompositorCtx*)havel_getuserdata(H);
+    int64_t index = arg_int(H, 0);
+    int64_t kelvin = havel_gettop(H) >= 2 ? arg_int(H, 1) : 6500;
+    if (ctx && ctx->server && ctx->server->nativeHandle() && index >= 0) {
+        havel_wlr_set_temperature_for_output(
+            (havel_wlr_server_t*)ctx->server->nativeHandle(),
+            (int)index, (int)kelvin);
+    }
+    havel_pushnil(H);
+    return HAVEL_OK;
+}
+
+static int hf_set_output_brightness(HavelState* H, void*) {
+    auto* ctx = (HavelCompositorCtx*)havel_getuserdata(H);
+    int64_t index = arg_int(H, 0);
+    double b = havel_gettop(H) >= 2 ? havel_tonumber(H, 1) : 1.0;
+    if (ctx && ctx->server && ctx->server->nativeHandle() && index >= 0) {
+        havel_wlr_set_brightness_for_output(
+            (havel_wlr_server_t*)ctx->server->nativeHandle(),
+            (int)index, (float)b);
+    }
     havel_pushnil(H);
     return HAVEL_OK;
 }
@@ -215,6 +312,75 @@ static int hf_log(HavelState* H, void*) {
     const char* msg = arg_str(H, 0);
     LOG_INFO("[Havel] %s", msg ? msg : "");
     havel_pushnil(H);
+    return HAVEL_OK;
+}
+
+// ---- input injection (the same paths the IPC warp/click/scroll use) ----
+static int hf_warp_cursor(HavelState* H, void*) {
+    auto* ctx = (HavelCompositorCtx*)havel_getuserdata(H);
+    double x = havel_tonumber(H, 0);
+    double y = havel_gettop(H) >= 2 ? havel_tonumber(H, 1) : 0;
+    if (ctx && ctx->server && ctx->server->nativeHandle()) {
+        bool ok = havel_wlr_warp_pointer(
+            (havel_wlr_server_t*)ctx->server->nativeHandle(), x, y);
+        havel_pushboolean(H, ok ? 1 : 0);
+        return HAVEL_OK;
+    }
+    havel_pushboolean(H, 0);
+    return HAVEL_OK;
+}
+
+static int hf_click_pointer(HavelState* H, void*) {
+    auto* ctx = (HavelCompositorCtx*)havel_getuserdata(H);
+    int64_t button = arg_int(H, 0);
+    int pressed = havel_gettop(H) >= 2 ? havel_toboolean(H, 1) : 1;
+    if (ctx && ctx->server && ctx->server->nativeHandle() && button > 0) {
+        bool ok = havel_wlr_click_pointer(
+            (havel_wlr_server_t*)ctx->server->nativeHandle(),
+            (uint32_t)button, pressed != 0);
+        havel_pushboolean(H, ok ? 1 : 0);
+        return HAVEL_OK;
+    }
+    havel_pushboolean(H, 0);
+    return HAVEL_OK;
+}
+
+static int hf_scroll_pointer(HavelState* H, void*) {
+    auto* ctx = (HavelCompositorCtx*)havel_getuserdata(H);
+    // scroll("up"|"down"|"left"|"right", amount): name or signed amount.
+    double dy = 0, dx = 0;
+    if (havel_gettop(H) >= 1 && havel_type(H, 0) == HAVEL_TSTRING) {
+        std::string dir = arg_str(H, 0) ? arg_str(H, 0) : "";
+        double amount = havel_gettop(H) >= 2 ? havel_tonumber(H, 1) : 1.0;
+        if (dir == "down") dy = amount;
+        else if (dir == "up") dy = -amount;
+        else if (dir == "right") dx = amount;
+        else if (dir == "left") dx = -amount;
+    } else {
+        dy = havel_tonumber(H, 0);
+    }
+    if (ctx && ctx->server && ctx->server->nativeHandle()) {
+        havel_wlr_scroll_pointer(
+            (havel_wlr_server_t*)ctx->server->nativeHandle(), dx, dy);
+        havel_pushnil(H);
+        return HAVEL_OK;
+    }
+    havel_pushnil(H);
+    return HAVEL_OK;
+}
+
+static int hf_pointer_position(HavelState* H, void*) {
+    auto* ctx = (HavelCompositorCtx*)havel_getuserdata(H);
+    havel_pushobject(H);
+    double x = 0, y = 0;
+    if (ctx && ctx->server && ctx->server->nativeHandle()) {
+        havel_wlr_get_pointer(
+            (havel_wlr_server_t*)ctx->server->nativeHandle(), &x, &y);
+    }
+    havel_pushnumber(H, x);
+    havel_setfield(H, -2, "x");
+    havel_pushnumber(H, y);
+    havel_setfield(H, -2, "y");
     return HAVEL_OK;
 }
 
@@ -270,6 +436,46 @@ static int hf_lock_screen(HavelState* H, void*) {
     auto* ctx = (HavelCompositorCtx*)havel_getuserdata(H);
     if (ctx && ctx->server) ctx->server->lockScreen();
     havel_pushnil(H);
+    return HAVEL_OK;
+}
+
+static int hf_unlock_screen(HavelState* H, void*) {
+    auto* ctx = (HavelCompositorCtx*)havel_getuserdata(H);
+    if (ctx && ctx->server) ctx->server->unlockScreen();
+    havel_pushnil(H);
+    return HAVEL_OK;
+}
+
+static int hf_is_screen_locked(HavelState* H, void*) {
+    auto* ctx = (HavelCompositorCtx*)havel_getuserdata(H);
+    bool locked = ctx && ctx->server && ctx->server->isScreenLocked();
+    havel_pushboolean(H, locked ? 1 : 0);
+    return HAVEL_OK;
+}
+
+static int hf_set_idle_lock(HavelState* H, void*) {
+    auto* ctx = (HavelCompositorCtx*)havel_getuserdata(H);
+    // set_idle_lock(seconds): 0 disables idle locking.
+    int64_t seconds = arg_int(H, 0);
+    if (ctx && ctx->server && seconds >= 0) {
+        ctx->server->setIdleLockTimeout((uint32_t)(seconds * 1000));
+    }
+    havel_pushnil(H);
+    return HAVEL_OK;
+}
+
+static int hf_get_stats(HavelState* H, void*) {
+    auto* ctx = (HavelCompositorCtx*)havel_getuserdata(H);
+    havel_pushobject(H);
+    if (ctx && ctx->server) {
+        auto* s = ctx->server;
+        havel_pushinteger(H, (int64_t)s->uptimeMs());
+        havel_setfield(H, -2, "uptime_ms");
+        havel_pushinteger(H, (int64_t)s->windowCount());
+        havel_setfield(H, -2, "window_count");
+        havel_pushinteger(H, (int64_t)s->workspaceCount());
+        havel_setfield(H, -2, "workspace_count");
+    }
     return HAVEL_OK;
 }
 
@@ -421,6 +627,169 @@ static int hf_floating_rule(HavelState* H, void*) {
     const char* id = arg_str(H, 0);
     if (ctx && ctx->server && id) ctx->server->addFloatingRule(id);
     havel_pushnil(H);
+    return HAVEL_OK;
+}
+
+// ---------------------------------------------------------------------------
+// Window rules
+// ---------------------------------------------------------------------------
+
+// Read a field of the object argument. havel_getfield pushes the value
+// (null when the field is missing); it is popped again here.
+static bool object_field_str(HavelState* H, int objIdx, const char* key,
+                             std::string* out) {
+    havel_getfield(H, objIdx, key);
+    int top = havel_gettop(H);
+    bool found = false;
+    if (top > 0) {
+        int idx = top - 1;
+        if (havel_isstring(H, idx)) {
+            // havel_tostring points into one shared buffer: copy at once.
+            const char* value = havel_tostring(H, idx);
+            if (value) {
+                *out = value;
+                found = true;
+            }
+        }
+    }
+    havel_pop(H, 1);
+    return found;
+}
+
+// Read a numeric (or boolean) field of the object argument.
+static bool object_field_int(HavelState* H, int objIdx, const char* key,
+                             int64_t* out) {
+    havel_getfield(H, objIdx, key);
+    int top = havel_gettop(H);
+    bool found = false;
+    if (top > 0) {
+        int idx = top - 1;
+        if (havel_isnumber(H, idx)) {
+            *out = havel_tointeger(H, idx);
+            found = true;
+        } else if (havel_isboolean(H, idx)) {
+            *out = havel_toboolean(H, idx);
+            found = true;
+        }
+    }
+    havel_pop(H, 1);
+    return found;
+}
+
+// window_rule({ app_id: "foot", floating: true }): match a window by app
+// id, title, class (wm_class) or role (wm_role) and force floating, size,
+// position and workspace. Every criterion the rule carries has to match.
+//
+//   window_rule({ app_id: "steam", floating: true })
+//   window_rule({ title: "Preferences", width: 800, height: 600 })
+//   window_rule({ app_id: "gimp", wm_class: "Gimp", workspace: 2 })
+//
+// Returns the id of the stored rule (nil when the rule was rejected).
+static int hf_window_rule(HavelState* H, void*) {
+    auto* ctx = (HavelCompositorCtx*)havel_getuserdata(H);
+    if (!ctx || !ctx->server || havel_gettop(H) < 1 || !havel_isobject(H, 0)) {
+        havel_pushnil(H);
+        return HAVEL_OK;
+    }
+
+    WindowRule rule;
+    object_field_str(H, 0, "id", &rule.id);
+    object_field_str(H, 0, "app_id", &rule.appId);
+    object_field_str(H, 0, "title", &rule.title);
+    object_field_str(H, 0, "wm_class", &rule.cls);
+    object_field_str(H, 0, "wm_role", &rule.role);
+
+    int64_t value = 0;
+    if (object_field_int(H, 0, "floating", &value)) {
+        rule.forceFloating = true;
+        rule.floating = value != 0;
+    }
+    if (object_field_int(H, 0, "width", &value)) {
+        rule.forceWidth = true;
+        rule.width = static_cast<int>(value);
+    }
+    if (object_field_int(H, 0, "height", &value)) {
+        rule.forceHeight = true;
+        rule.height = static_cast<int>(value);
+    }
+    if (object_field_int(H, 0, "x", &value)) {
+        rule.forceX = true;
+        rule.x = static_cast<int>(value);
+    }
+    if (object_field_int(H, 0, "y", &value)) {
+        rule.forceY = true;
+        rule.y = static_cast<int>(value);
+    }
+    if (object_field_int(H, 0, "workspace", &value)) {
+        rule.forceWorkspace = true;
+        rule.workspace = static_cast<uint32_t>(value);
+    }
+
+    std::string id = ctx->server->addWindowRule(rule);
+    if (id.empty()) {
+        havel_pushnil(H);
+    } else {
+        havel_pushstring(H, id.c_str());
+    }
+    return HAVEL_OK;
+}
+
+// window_rule_remove(id): drop a window rule.
+static int hf_window_rule_remove(HavelState* H, void*) {
+    auto* ctx = (HavelCompositorCtx*)havel_getuserdata(H);
+    const char* id = arg_str(H, 0);
+    bool removed = false;
+    if (ctx && ctx->server && id && *id) {
+        removed = ctx->server->removeWindowRule(id);
+    }
+    havel_pushboolean(H, removed ? 1 : 0);
+    return HAVEL_OK;
+}
+
+// window_rules(): the stored window rules.
+static int hf_window_rules(HavelState* H, void*) {
+    auto* ctx = (HavelCompositorCtx*)havel_getuserdata(H);
+    havel_pusharray(H);
+    if (!ctx || !ctx->server) return HAVEL_OK;
+
+    for (const WindowRule& rule : ctx->server->windowRules()) {
+        havel_pushobject(H);
+        havel_pushstring(H, rule.id.c_str());
+        havel_setfield(H, -2, "id");
+        havel_pushstring(H, rule.appId.c_str());
+        havel_setfield(H, -2, "app_id");
+        havel_pushstring(H, rule.title.c_str());
+        havel_setfield(H, -2, "title");
+        havel_pushstring(H, rule.cls.c_str());
+        havel_setfield(H, -2, "wm_class");
+        havel_pushstring(H, rule.role.c_str());
+        havel_setfield(H, -2, "wm_role");
+        if (rule.forceFloating) {
+            havel_pushboolean(H, rule.floating);
+            havel_setfield(H, -2, "floating");
+        }
+        if (rule.forceWidth) {
+            havel_pushinteger(H, rule.width);
+            havel_setfield(H, -2, "width");
+        }
+        if (rule.forceHeight) {
+            havel_pushinteger(H, rule.height);
+            havel_setfield(H, -2, "height");
+        }
+        if (rule.forceX) {
+            havel_pushinteger(H, rule.x);
+            havel_setfield(H, -2, "x");
+        }
+        if (rule.forceY) {
+            havel_pushinteger(H, rule.y);
+            havel_setfield(H, -2, "y");
+        }
+        if (rule.forceWorkspace) {
+            havel_pushinteger(H, static_cast<int64_t>(rule.workspace));
+            havel_setfield(H, -2, "workspace");
+        }
+        havel_arrayappend(H, -2);
+    }
     return HAVEL_OK;
 }
 
@@ -744,15 +1113,37 @@ void HavelHost::registerHostFunctions() {
     havel_pop(m_H, 1);
     havel_pushcfunction_with_ctx(m_H, hf_set_floating, nullptr, "set_floating");
     havel_pop(m_H, 1);
+    havel_pushcfunction_with_ctx(m_H, hf_set_window_opacity, nullptr, "set_window_opacity");
+    havel_pop(m_H, 1);
+    havel_pushcfunction_with_ctx(m_H, hf_set_window_fullscreen, nullptr, "set_window_fullscreen");
+    havel_pop(m_H, 1);
+    havel_pushcfunction_with_ctx(m_H, hf_set_window_always_on_top, nullptr, "set_window_always_on_top");
+    havel_pop(m_H, 1);
+    havel_pushcfunction_with_ctx(m_H, hf_move_to_workspace, nullptr, "move_to_workspace");
+    havel_pop(m_H, 1);
     havel_pushcfunction_with_ctx(m_H, hf_set_gamma, nullptr, "set_gamma");
     havel_pop(m_H, 1);
     havel_pushcfunction_with_ctx(m_H, hf_set_temperature, nullptr, "set_temperature");
     havel_pop(m_H, 1);
     havel_pushcfunction_with_ctx(m_H, hf_set_brightness, nullptr, "set_brightness");
     havel_pop(m_H, 1);
+    havel_pushcfunction_with_ctx(m_H, hf_set_output_gamma, nullptr, "set_output_gamma");
+    havel_pop(m_H, 1);
+    havel_pushcfunction_with_ctx(m_H, hf_set_output_temperature, nullptr, "set_output_temperature");
+    havel_pop(m_H, 1);
+    havel_pushcfunction_with_ctx(m_H, hf_set_output_brightness, nullptr, "set_output_brightness");
+    havel_pop(m_H, 1);
     havel_pushcfunction_with_ctx(m_H, hf_notify, nullptr, "notify");
     havel_pop(m_H, 1);
     havel_pushcfunction_with_ctx(m_H, hf_log, nullptr, "log");
+    havel_pop(m_H, 1);
+    havel_pushcfunction_with_ctx(m_H, hf_warp_cursor, nullptr, "warp_cursor");
+    havel_pop(m_H, 1);
+    havel_pushcfunction_with_ctx(m_H, hf_click_pointer, nullptr, "click_pointer");
+    havel_pop(m_H, 1);
+    havel_pushcfunction_with_ctx(m_H, hf_scroll_pointer, nullptr, "scroll_pointer");
+    havel_pop(m_H, 1);
+    havel_pushcfunction_with_ctx(m_H, hf_pointer_position, nullptr, "pointer_position");
     havel_pop(m_H, 1);
     havel_pushcfunction_with_ctx(m_H, hf_plugin_config, nullptr, "plugin_config");
     havel_pop(m_H, 1);
@@ -763,6 +1154,14 @@ void HavelHost::registerHostFunctions() {
     havel_pushcfunction_with_ctx(m_H, hf_toggle_compositing, nullptr, "toggle_compositing");
     havel_pop(m_H, 1);
     havel_pushcfunction_with_ctx(m_H, hf_lock_screen, nullptr, "lock_screen");
+    havel_pop(m_H, 1);
+    havel_pushcfunction_with_ctx(m_H, hf_unlock_screen, nullptr, "unlock_screen");
+    havel_pop(m_H, 1);
+    havel_pushcfunction_with_ctx(m_H, hf_is_screen_locked, nullptr, "is_screen_locked");
+    havel_pop(m_H, 1);
+    havel_pushcfunction_with_ctx(m_H, hf_set_idle_lock, nullptr, "set_idle_lock");
+    havel_pop(m_H, 1);
+    havel_pushcfunction_with_ctx(m_H, hf_get_stats, nullptr, "get_stats");
     havel_pop(m_H, 1);
     havel_pushcfunction_with_ctx(m_H, hf_zoom, nullptr, "zoom");
     havel_pop(m_H, 1);
@@ -781,6 +1180,9 @@ void HavelHost::registerHostFunctions() {
     havel_pushcfunction_with_ctx(m_H, hf_animations, nullptr, "animations");
     havel_pop(m_H, 1);
     havel_pushcfunction_with_ctx(m_H, hf_floating_rule, nullptr, "floating_rule");
+    havel_pushcfunction_with_ctx(m_H, hf_window_rule, nullptr, "window_rule");
+    havel_pushcfunction_with_ctx(m_H, hf_window_rule_remove, nullptr, "window_rule_remove");
+    havel_pushcfunction_with_ctx(m_H, hf_window_rules, nullptr, "window_rules");
     havel_pop(m_H, 1);
     havel_pushcfunction_with_ctx(m_H, hf_default_layout, nullptr, "default_layout");
     havel_pop(m_H, 1);

@@ -14,6 +14,7 @@
 #include <shell/WindowManager.hpp>
 #include <shell/IPCServer.hpp>
 #include "core/CoreWindowManager.hpp"
+#include "core/WindowRuleManager.hpp"
 #include "scene/SceneGraph.hpp"
 #include <memory>
 #include <array>
@@ -54,7 +55,7 @@ public:
 
     // View lifecycle (called from C bridge)
     // Returns raw pointer - C++ owns View, C stores opaque handle
-    View* createXdgView(void* c_view, uint32_t workspace_id, const char* appId, const char* title);
+    View* createXdgView(void* c_view, uint32_t workspace_id, const char* appId, const char* title, const char* cls = nullptr, const char* role = nullptr);
     // XWayland surfaces route through createXdgView with the X class as
     // appId (wlr_bridge.c server_new_xwayland_surface) - no dedicated
     // factory needed.
@@ -64,6 +65,9 @@ public:
     // shell projection reads) and re-broadcasts to IPC listeners.
     void onViewTitleChanged(View* view, const std::string& title);
     void onViewAppIdChanged(View* view, const std::string& appId);
+    // X11 class (WM_CLASS) and role (WM_WINDOW_ROLE): the window rules
+    // match on them.
+    void onViewClassChanged(View* view, const std::string& cls, const std::string& role);
     void onViewDestroyed(View* view);
 
     // Input handling - returns true if consumed by compositor
@@ -313,9 +317,30 @@ public:
     void setGaps(int px);                        // tiling gap in px
     void setBorderWidth(int px);                 // decoration border in px
     void addFloatingRule(const std::string& appId);
+    // Window rules: match a window by app id, title, class (X11 WM_CLASS)
+    // or role (X11 WM_WINDOW_ROLE) and force floating, size, position and
+    // workspace. The rules are applied when a window appears, and the
+    // settings of the windows they manage are remembered per window.
+    // addWindowRule returns the id of the stored rule ("" when the rule
+    // was rejected) - a rule without an id gets one from its criteria.
+    std::string addWindowRule(const WindowRule& rule);
+    bool removeWindowRule(const std::string& id);
+    const std::vector<WindowRule>& windowRules() const { return m_windowRuleManager.rules(); }
+    // Apply the matching rules to a window. Returns the settings that
+    // were applied (empty when no rule matched the window).
+    WindowRuleSettings applyWindowRules(View* view);
+    // Remember the settings of a window the rules manage, so the next
+    // window with the same app id and title starts from them.
+    void rememberWindowSettings(View* view);
     void setDefaultLayout(const std::string& name);
     void setWorkspaceCount(uint32_t n);          // 1..WORKSPACE_COUNT
     uint32_t workspaceCount() const { return m_workspaceCount; }
+    // For the scripting introspection surface (get_stats).
+    uint64_t uptimeMs() const {
+        return (uint64_t)std::chrono::duration_cast<std::chrono::milliseconds>(
+            std::chrono::steady_clock::now() - m_startTime).count();
+    }
+    uint64_t windowCount() const { return m_coreWindowManager.getAllWindows().size(); }
     void addMonitorRule(const std::string& name, int x, int y);
     bool monitorRuleFor(const std::string& name, int* x, int* y) const;
     // Monitor enumeration: list the compositor's connected outputs with
@@ -373,10 +398,19 @@ public:
     std::string ipcGetConfig();
     std::string ipcGetWindow(const std::string& args);
     std::string ipcGetWindowsByApp(const std::string& args);
+    std::string ipcWindowRule(const std::string& args);
+    std::string ipcWindowRuleRemove(const std::string& args);
+    std::string ipcWindowRules(const std::string& args);
     std::string ipcSetWindowOpacity(const std::string& args);
     std::string ipcSetWindowFullscreen(const std::string& args);
     std::string ipcSetWindowAlwaysOnTop(const std::string& args);
     std::string ipcGetWorkspaces();
+    // Typed (non-JSON) forms the Havel host functions call; each is the
+    // same path the IPC twin takes, minus the JSON extraction.
+    bool setWindowOpacityById(uint64_t id, float opacity);
+    bool setWindowFullscreenById(uint64_t id, bool fullscreen);
+    bool setWindowAlwaysOnTopById(uint64_t id, bool onTop);
+    bool moveWindowToWorkspaceById(uint64_t id, uint32_t workspace);
     std::string ipcWorkspaceStep(int direction);
     std::string ipcMoveToWorkspace(const std::string& args);
     std::string ipcGetVersion();
@@ -493,6 +527,10 @@ private:
 
     // Window group manager
     void* m_windowGroupManager = nullptr;
+
+    // Window rules: the single rule store of the compositor. The window
+    // managers do not keep rules of their own.
+    WindowRuleManager m_windowRuleManager;
 
     // Desktop manager
     void* m_desktopManager = nullptr;

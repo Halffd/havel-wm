@@ -235,7 +235,7 @@ void Server::workspaceToggleTiling() {
     }
 }
 
-View* Server::createXdgView(void* c_view, uint32_t workspace_id, const char* appId, const char* title) {
+View* Server::createXdgView(void* c_view, uint32_t workspace_id, const char* appId, const char* title, const char* cls, const char* role) {
     // Note: View is owned by C++ layer. C stores opaque pointer.
     // Return raw pointer - C stores it but never dereferences.
     auto* view = new View();
@@ -247,6 +247,9 @@ View* Server::createXdgView(void* c_view, uint32_t workspace_id, const char* app
     // Set window metadata from XDG surface
     if (appId) view->setAppId(std::string(appId));
     if (title) view->setTitle(std::string(title));
+    // The X11 class and role (empty for Wayland surfaces)
+    if (cls) view->setClassName(std::string(cls));
+    if (role) view->setRole(std::string(role));
     
     LOG_INFO("[Server] createXdgView: View=%p, workspace=%u, appId=%s, title=%s", 
              (void*)view, workspace_id, appId ? appId : "unknown", title ? title : "unknown");
@@ -331,6 +334,11 @@ void Server::onViewMapped(View* view) {
         //1,-1). 24px is the decoration titlebar height plus a margin.
         placeWindow(view);
     }
+
+    // The window rules run last: they decide the final floating state,
+    // geometry and workspace of the new window, so a rule wins over the
+    // cascade placement.
+    applyWindowRules(view);
 }
 
 // Place a newly-mapped floating window according to the configured
@@ -383,6 +391,10 @@ void Server::onViewUnmapped(View* view) {
 
     LOG_DEBUG("View unmapped");
 
+    // Remember the settings of the window the rules manage, so the next
+    // window with the same app id and title starts from them.
+    rememberWindowSettings(view);
+
     // Window close animation (fade out)
     if (m_animator.isEnabled()) {
         float currentOpacity = view->opacity();
@@ -427,6 +439,37 @@ void Server::onViewAppIdChanged(View* view, const std::string& appId) {
     if (Window* window = m_coreWindowManager.getWindow(view)) {
         window->setAppId(appId);
     }
+
+    // A rule that matches on the app id can only match once the app id is
+    // known: apply the rules again. Only a mapped view is touched: the
+    // native size request of an uninitialized surface asserts inside
+    // wlroots (the client has not committed its first buffer yet).
+    if (view->isMapped()) {
+        applyWindowRules(view);
+    }
+}
+
+void Server::onViewClassChanged(View* view, const std::string& cls, const std::string& role) {
+    if (!view) return;
+
+    view->setClassName(cls);
+    view->setRole(role);
+
+    // The X class also plays the app-id role for window rules and
+    // matching (see the XWayland bridge).
+    if (!cls.empty() && view->appId() != cls) {
+        view->setAppId(cls);
+        if (Window* window = m_coreWindowManager.getWindow(view)) {
+            window->setAppId(cls);
+        }
+    }
+
+    // A rule that matches on the class or the role can only match once
+    // they are known: apply the rules again. Only a mapped view is
+    // touched (see onViewAppIdChanged).
+    if (view->isMapped()) {
+        applyWindowRules(view);
+    }
 }
 
 void Server::onViewTitleChanged(View* view, const std::string& title) {
@@ -446,6 +489,13 @@ void Server::onViewTitleChanged(View* view, const std::string& title) {
         params["id"] = (int)view->windowId();
         params["title"] = title;
         m_ipcServer->broadcastEvent(IPCServer::EventType::WindowTitleChanged, m_ipcServer->jsonToString(params));
+    }
+
+    // A rule that matches on the title can only match once the title is
+    // known: apply the rules again. Only a mapped view is touched (see
+    // onViewAppIdChanged).
+    if (view->isMapped()) {
+        applyWindowRules(view);
     }
 }
 
@@ -1674,15 +1724,129 @@ void Server::setBorderWidth(int px) {
 
 void Server::addFloatingRule(const std::string& appId) {
     if (appId.empty()) return;
-    auto* mgr = static_cast<WindowGroupManager*>(m_windowGroupManager);
-    if (!mgr) {
-        LOG_WARN("[Config] floating_rule: window group manager not up yet");
-        return;
-    }
+    // A floating rule is a window rule that only forces the floating
+    // state. It goes into the one rule store, so it is applied when the
+    // window appears (the rule store of the window group manager was
+    // never read - the rule did nothing).
     WindowRule rule;
     rule.appId = appId;
+    rule.forceFloating = true;
     rule.floating = true;
-    mgr->addWindowRule(rule);
+    addWindowRule(rule);
+}
+
+std::string Server::addWindowRule(const WindowRule& rule) {
+    if (!rule.hasCriteria()) {
+        LOG_WARN("[WindowRules] rejected: a rule needs at least one match "
+                 "criterion (app_id, title, class or role)");
+        return "";
+    }
+    if ((rule.forceWidth && rule.width <= 0) ||
+        (rule.forceHeight && rule.height <= 0)) {
+        LOG_WARN("[WindowRules] rejected: width and height must be positive");
+        return "";
+    }
+    if ((rule.forceX && rule.x < 0) || (rule.forceY && rule.y < 0)) {
+        LOG_WARN("[WindowRules] rejected: x and y must not be negative");
+        return "";
+    }
+    if (rule.forceWorkspace && rule.workspace >= workspaceCount()) {
+        LOG_WARN("[WindowRules] rejected: workspace %u is outside the "
+                 "workspace range", rule.workspace);
+        return "";
+    }
+
+    WindowRule stored = m_windowRuleManager.addRule(rule);
+    LOG_INFO("[WindowRules] rule %s: app_id=%s title=%s class=%s role=%s",
+             stored.id.c_str(), stored.appId.c_str(), stored.title.c_str(),
+             stored.cls.c_str(), stored.role.c_str());
+    return stored.id;
+}
+
+bool Server::removeWindowRule(const std::string& id) {
+    if (!m_windowRuleManager.removeRule(id)) return false;
+    LOG_INFO("[WindowRules] removed rule %s", id.c_str());
+    return true;
+}
+
+WindowRuleSettings Server::applyWindowRules(View* view) {
+    if (!view) return WindowRuleSettings();
+
+    WindowRuleSettings settings = m_windowRuleManager.resolve(*view);
+    if (settings.empty()) return settings;
+
+    // Floating state first: the tiler must not overwrite the geometry
+    // the rule asks for.
+    if (settings.hasFloating && view->isFloating() != settings.floating) {
+        if (Window* window = m_coreWindowManager.getWindow(view)) {
+            m_coreWindowManager.setFloating(window, settings.floating);
+        } else {
+            view->setFloating(settings.floating);
+        }
+    }
+
+    // Geometry: the parts the rule does not force keep the window's
+    // current geometry.
+    if (settings.hasWidth || settings.hasHeight || settings.hasX || settings.hasY) {
+        Rect current = getViewScreenGeometry(view);
+        int w = settings.hasWidth ? settings.width : current.w;
+        int h = settings.hasHeight ? settings.height : current.h;
+        int x = settings.hasX ? settings.x : current.x;
+        int y = settings.hasY ? settings.y : current.y;
+        if (w > 0 && h > 0) {
+            view->setGeom(x, y, w, h);
+            setViewGeometry(view, x, y, w, h);
+            // The floating geometry is what the compositor restores when
+            // the window is moved or resized by hand.
+            view->setFloatGeom(Rect{x, y, w, h});
+            LOG_INFO("[WindowRules] window %lu -> (%d,%d) %dx%d",
+                     (unsigned long)view->windowId(), x, y, w, h);
+        }
+    }
+
+    // Workspace last: moving the view re-arranges the target workspace.
+    if (settings.hasWorkspace && view->workspaceId() != settings.workspace) {
+        LOG_INFO("[WindowRules] window %lu -> workspace %u",
+                 (unsigned long)view->windowId(), settings.workspace);
+        moveViewToWorkspace(view, settings.workspace);
+    }
+
+    return settings;
+}
+
+void Server::rememberWindowSettings(View* view) {
+    if (!view) return;
+    // Only the windows the rules manage are remembered: the rules feature
+    // owns their settings, the rest of the compositor keeps its defaults.
+    if (!m_windowRuleManager.matches(*view)) return;
+
+    WindowRuleSettings settings;
+    settings.hasFloating = true;
+    settings.floating = view->isFloating();
+
+    Rect geom = getViewScreenGeometry(view);
+    if (view->hasFloatGeom()) {
+        Rect floatGeom = view->floatGeom();
+        if (floatGeom.w > 0 && floatGeom.h > 0) geom = floatGeom;
+    }
+    if (geom.w > 0) {
+        settings.hasWidth = true;
+        settings.width = geom.w;
+        settings.hasHeight = true;
+        settings.height = geom.h;
+    }
+    settings.hasX = true;
+    settings.x = geom.x;
+    settings.hasY = true;
+    settings.y = geom.y;
+    settings.hasWorkspace = true;
+    settings.workspace = view->workspaceId();
+
+    m_windowRuleManager.remember(*view, settings);
+    LOG_INFO("[WindowRules] remembered window %lu (%s - %s): %dx%d at (%d,%d)",
+             (unsigned long)view->windowId(), view->appId().c_str(),
+             view->title().c_str(), settings.width, settings.height,
+             settings.x, settings.y);
 }
 
 void Server::setDefaultLayout(const std::string& name) {
@@ -2645,6 +2809,21 @@ bool Server::startIPCServer(const std::string& socketPath) {
     });
 
     // ========================================================================
+    // Window Rule Commands
+    // ========================================================================
+    m_ipcServer->registerCommand("window_rule", [this](const std::string& args) -> std::string {
+        return ipcWindowRule(args);
+    });
+
+    m_ipcServer->registerCommand("window_rule_remove", [this](const std::string& args) -> std::string {
+        return ipcWindowRuleRemove(args);
+    });
+
+    m_ipcServer->registerCommand("window_rules", [this](const std::string& args) -> std::string {
+        return ipcWindowRules(args);
+    });
+
+    // ========================================================================
     // Workspace Commands (Enhanced)
     // ========================================================================
     m_ipcServer->registerCommand("get_workspaces", [this](const std::string& args) -> std::string {
@@ -3479,41 +3658,142 @@ std::string Server::ipcGetWindowsByApp(const std::string& args) {
     return m_ipcServer->jsonToString(result);
 }
 
-std::string Server::ipcSetWindowOpacity(const std::string& args) {
-    int id = m_ipcServer->extractJsonInt(args, "id", -1);
-    float opacity = m_ipcServer->extractJsonFloat(args, "opacity", 1.0f);
-    Window* window = (id >= 0) ? m_coreWindowManager.getWindow(static_cast<uint64_t>(id)) : nullptr;
-    if (!window) {
-        return m_ipcServer->createErrorResponse(-5, "Window not found");
+std::string Server::ipcWindowRule(const std::string& args) {
+    try {
+        auto j = nlohmann::json::parse(args);
+        WindowRule rule;
+        rule.id = j.value("id", "");
+        rule.appId = j.value("app_id", "");
+        rule.title = j.value("title", "");
+        rule.cls = j.value("class", "");
+        rule.role = j.value("role", "");
+        if (j.contains("floating")) {
+            rule.forceFloating = true;
+            rule.floating = j.value("floating", true);
+        }
+        if (j.contains("width")) {
+            rule.forceWidth = true;
+            rule.width = static_cast<int>(j.value("width", 0.0));
+        }
+        if (j.contains("height")) {
+            rule.forceHeight = true;
+            rule.height = static_cast<int>(j.value("height", 0.0));
+        }
+        if (j.contains("x")) {
+            rule.forceX = true;
+            rule.x = static_cast<int>(j.value("x", 0.0));
+        }
+        if (j.contains("y")) {
+            rule.forceY = true;
+            rule.y = static_cast<int>(j.value("y", 0.0));
+        }
+        if (j.contains("workspace")) {
+            rule.forceWorkspace = true;
+            rule.workspace = static_cast<uint32_t>(j.value("workspace", 0.0));
+        }
+
+        std::string id = addWindowRule(rule);
+        if (id.empty()) {
+            return m_ipcServer->createErrorResponse(-2, "Invalid window rule");
+        }
+        JsonObject result;
+        result["success"] = true;
+        result["id"] = id;
+        return m_ipcServer->jsonToString(result);
+    } catch (const std::exception& e) {
+        return m_ipcServer->createErrorResponse(-1, e.what());
     }
+}
+
+std::string Server::ipcWindowRuleRemove(const std::string& args) {
+    std::string id = m_ipcServer->extractJsonString(args, "id");
+    if (id.empty()) {
+        return m_ipcServer->createErrorResponse(-5, "Missing id");
+    }
+    if (!removeWindowRule(id)) {
+        return m_ipcServer->createErrorResponse(-3, "No such rule: " + id);
+    }
+    JsonObject result;
+    result["success"] = true;
+    result["id"] = id;
+    return m_ipcServer->jsonToString(result);
+}
+
+std::string Server::ipcWindowRules(const std::string&) {
+    JsonArray rules;
+    for (const WindowRule& rule : windowRules()) {
+        JsonObject r;
+        r["id"] = rule.id;
+        r["app_id"] = rule.appId;
+        r["title"] = rule.title;
+        r["class"] = rule.cls;
+        r["role"] = rule.role;
+        if (rule.forceFloating) r["floating"] = rule.floating;
+        if (rule.forceWidth) r["width"] = rule.width;
+        if (rule.forceHeight) r["height"] = rule.height;
+        if (rule.forceX) r["x"] = rule.x;
+        if (rule.forceY) r["y"] = rule.y;
+        if (rule.forceWorkspace) r["workspace"] = (int)rule.workspace;
+        rules.push_back(r);
+    }
+    JsonObject result;
+    result["rules"] = rules;
+    return m_ipcServer->jsonToString(result);
+}
+
+bool Server::setWindowOpacityById(uint64_t id, float opacity) {
+    Window* window = m_coreWindowManager.getWindow(id);
+    if (!window) return false;
     window->setOpacity(opacity);
     // Push to the compositor: the model field alone never reached the
     // screen (setViewOpacity routes into the C scene-buffer opacity).
     if (View* view = window->view()) {
         setViewOpacity(view, opacity);
     }
+    return true;
+}
+
+std::string Server::ipcSetWindowOpacity(const std::string& args) {
+    int id = m_ipcServer->extractJsonInt(args, "id", -1);
+    float opacity = m_ipcServer->extractJsonFloat(args, "opacity", 1.0f);
+    if (id < 0) return m_ipcServer->createErrorResponse(-5, "Window not found");
+    if (!setWindowOpacityById(static_cast<uint64_t>(id), opacity)) {
+        return m_ipcServer->createErrorResponse(-5, "Window not found");
+    }
     return m_ipcServer->createSuccessResponse("Window opacity set");
+}
+
+bool Server::setWindowFullscreenById(uint64_t id, bool fullscreen) {
+    Window* window = m_coreWindowManager.getWindow(id);
+    if (!window) return false;
+    m_coreWindowManager.fullscreenWindow(window, fullscreen);
+    return true;
 }
 
 std::string Server::ipcSetWindowFullscreen(const std::string& args) {
     int id = m_ipcServer->extractJsonInt(args, "id", -1);
     bool fullscreen = m_ipcServer->extractJsonBool(args, "fullscreen", true);
-    Window* window = (id >= 0) ? m_coreWindowManager.getWindow(static_cast<uint64_t>(id)) : nullptr;
-    if (!window) {
+    if (id < 0) return m_ipcServer->createErrorResponse(-5, "Window not found");
+    if (!setWindowFullscreenById(static_cast<uint64_t>(id), fullscreen)) {
         return m_ipcServer->createErrorResponse(-5, "Window not found");
     }
-    m_coreWindowManager.fullscreenWindow(window, fullscreen);
     return m_ipcServer->createSuccessResponse(fullscreen ? "Window fullscreen enabled" : "Window fullscreen disabled");
+}
+
+bool Server::setWindowAlwaysOnTopById(uint64_t id, bool onTop) {
+    Window* window = m_coreWindowManager.getWindow(id);
+    if (!window) return false;
+    window->setAlwaysOnTop(onTop);
+    return true;
 }
 
 std::string Server::ipcSetWindowAlwaysOnTop(const std::string& args) {
     int id = m_ipcServer->extractJsonInt(args, "id", -1);
     bool onTop = m_ipcServer->extractJsonBool(args, "on_top", true);
-    Window* window = (id >= 0) ? m_coreWindowManager.getWindow(static_cast<uint64_t>(id)) : nullptr;
-    if (!window) {
+    if (id < 0) return m_ipcServer->createErrorResponse(-5, "Window not found");
+    if (!setWindowAlwaysOnTopById(static_cast<uint64_t>(id), onTop)) {
         return m_ipcServer->createErrorResponse(-5, "Window not found");
     }
-    window->setAlwaysOnTop(onTop);
     return m_ipcServer->createSuccessResponse(onTop ? "Window always-on-top enabled" : "Window always-on-top disabled");
 }
 
@@ -3562,24 +3842,30 @@ std::string Server::ipcWorkspaceStep(int direction) {
     return m_ipcServer->createErrorResponse(-2, "no visible workspace to switch to");
 }
 
+bool Server::moveWindowToWorkspaceById(uint64_t id, uint32_t workspace) {
+    if (workspace >= workspaceCount()) return false;
+    Window* window = m_coreWindowManager.getWindow(id);
+    if (!window) return false;
+    // Route through the one movement path so the compositor-side view
+    // follows the model. Calling the core manager alone only changed
+    // Window::workspace() and left the window on screen in its old
+    // workspace.
+    if (View* view = window->view()) {
+        moveViewToWorkspace(view, workspace);
+    } else {
+        m_coreWindowManager.moveWindowToWorkspace(window, workspace);
+    }
+    return true;
+}
+
 std::string Server::ipcMoveToWorkspace(const std::string& args) {
     int windowId = m_ipcServer->extractJsonInt(args, "window_id", -1);
     int workspace = m_ipcServer->extractJsonInt(args, "workspace", -1);
     if (windowId < 0 || workspace < 0 || static_cast<uint32_t>(workspace) >= workspaceCount()) {
         return m_ipcServer->createErrorResponse(-5, "Invalid window_id or workspace");
     }
-    Window* window = m_coreWindowManager.getWindow(static_cast<uint64_t>(windowId));
-    if (!window) {
+    if (!moveWindowToWorkspaceById(static_cast<uint64_t>(windowId), static_cast<uint32_t>(workspace))) {
         return m_ipcServer->createErrorResponse(-5, "Window not found");
-    }
-    // Route through the one movement path so the compositor-side view
-    // follows the model. Calling the core manager alone only changed
-    // Window::workspace() and left the window on screen in its old
-    // workspace.
-    if (View* view = window->view()) {
-        moveViewToWorkspace(view, static_cast<uint32_t>(workspace));
-    } else {
-        m_coreWindowManager.moveWindowToWorkspace(window, static_cast<uint32_t>(workspace));
     }
     return m_ipcServer->createSuccessResponse("Window moved to workspace " + std::to_string(workspace));
 }
