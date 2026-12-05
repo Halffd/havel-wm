@@ -130,6 +130,28 @@ skip() {
     SKIPPED=$((SKIPPED+1))
 }
 
+# Rebuild the wlred probe when its binary is missing or older than the
+# source. A stale binary silently ignores newer client features (the
+# --app-id flag was added to the source days after the binary was built;
+# the window-rules phase then matched nothing for a whole run).
+ensure_wlred() {
+    local out="$BUILD_DIR/tests/wlred"
+    mkdir -p "$BUILD_DIR/tests"
+    if [ ! -x "$out" ] || [ "tests/runtime/wlred.c" -nt "$out" ]; then
+        local xdg_xml
+        xdg_xml="$(pkg-config --variable=pkgdatadir wayland-protocols 2>/dev/null)/stable/xdg-shell/xdg-shell.xml"
+        if [ -f "$xdg_xml" ]; then
+            [ -f "$BUILD_DIR/tests/xdg-shell-protocol.c" ] || \
+                wayland-scanner private-code "$xdg_xml" "$BUILD_DIR/tests/xdg-shell-protocol.c"
+            [ -f "$BUILD_DIR/tests/xdg-shell-client-protocol.h" ] || \
+                wayland-scanner client-header "$xdg_xml" "$BUILD_DIR/tests/xdg-shell-client-protocol.h"
+            cc -o "$out" tests/runtime/wlred.c "$BUILD_DIR/tests/xdg-shell-protocol.c" \
+                $(pkg-config --cflags --libs wayland-client) -I"$BUILD_DIR/tests" || true
+        fi
+    fi
+    [ -x "$out" ]
+}
+
 report() {
     if [ "$1" -eq 0 ]; then
         echo "PASS: $2"; PASS=$((PASS+1))
@@ -538,17 +560,7 @@ else
     # as fallbacks that may end in an honest skip.
     THUMB_RED=1
     REDPROBE="$BUILD_DIR/tests/wlred"
-    if [ ! -x "$REDPROBE" ]; then
-        mkdir -p "$BUILD_DIR/tests"
-        XDG_XML="$(pkg-config --variable=pkgdatadir wayland-protocols 2>/dev/null)/stable/xdg-shell/xdg-shell.xml"
-        if [ -f "$XDG_XML" ]; then
-            wayland-scanner private-code "$XDG_XML" "$BUILD_DIR/tests/xdg-shell-protocol.c"
-            wayland-scanner client-header "$XDG_XML" "$BUILD_DIR/tests/xdg-shell-client-protocol.h"
-            cc -o "$REDPROBE" tests/runtime/wlred.c "$BUILD_DIR/tests/xdg-shell-protocol.c" \
-                $(pkg-config --cflags --libs wayland-client) -I"$BUILD_DIR/tests" || true
-        fi
-    fi
-    if [ -x "$REDPROBE" ]; then
+    if ensure_wlred; then
         # daemonize: the probe owns its buffers and stays alive until
         # killed by the harness. A bare `&` made the probe a child of the
         # phase-7 shell, so the shell exiting (or the harness waiting on
@@ -771,16 +783,7 @@ echo "--- phase 7b: present-windows overview"
 # red: the compositor's performance metrics overlay draws a red FPS graph
 # in the top-left corner).
 PRESENT_RED="$BUILD_DIR/tests/wlred"
-if [ ! -x "$PRESENT_RED" ]; then
-    mkdir -p "$BUILD_DIR/tests"
-    XDG_XML="$(pkg-config --variable=pkgdatadir wayland-protocols 2>/dev/null)/stable/xdg-shell/xdg-shell.xml"
-    if [ -f "$XDG_XML" ]; then
-        wayland-scanner private-code "$XDG_XML" "$BUILD_DIR/tests/xdg-shell-protocol.c"
-        wayland-scanner client-header "$XDG_XML" "$BUILD_DIR/tests/xdg-shell-client-protocol.h"
-        cc -o "$PRESENT_RED" tests/runtime/wlred.c "$BUILD_DIR/tests/xdg-shell-protocol.c" \
-            $(pkg-config --cflags --libs wayland-client) -I"$BUILD_DIR/tests" || true
-    fi
-fi
+ensure_wlred
 if [ ! -x "$PRESENT_RED" ]; then
     skip "present-windows overview (wlred probe not built)"
 elif [ -z "$TERM_PROG" ]; then
@@ -849,6 +852,7 @@ echo "--- phase 7c: window decorations"
 # - the same one plugin_config("server_decoration", key, value) takes in a
 # Havel script.
 DECO_RED="$BUILD_DIR/tests/wlred"
+ensure_wlred
 if [ ! -x "$DECO_RED" ]; then
     skip "window decorations (wlred probe not built)"
 else
@@ -907,6 +911,7 @@ done
 pkill -x wlred 2>/dev/null
 sleep 0.3
 RULES_RED="$BUILD_DIR/tests/wlred"
+ensure_wlred
 if [ ! -x "$RULES_RED" ]; then
     skip "window rules (wlred probe not built)"
 else
