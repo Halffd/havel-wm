@@ -3,6 +3,12 @@
 One file, the whole surface. Everything here is live-applied where the
 section says so — no restart needed unless stated.
 
+**Every statement in this file is verified against a live compositor**
+(two-output headless boot, statements executed via `havel_run`/
+`havel_eval`, effects checked through IPC queries and framebuffer
+captures). The verification suite lives in this repo's history;
+failures found during verification were fixed, not documented around.
+
 Three layers, in dependency order:
 
 | Layer | File | Reloaded by |
@@ -97,11 +103,12 @@ ws = get_workspace()      // current workspace number
 ```havel
 spawn("foot")                       // run a command
 focus("title-fragment")             // focus window by title match
-close_window()
-minimize()  maximize()  restore()
-move(x, y)  resize(w, h)
-set_floating(true)                  // re-tiles on unfloat
-set_gamma(1.1)  set_temperature(3500)  set_brightness(0.8)
+close_window()                      // WM_DELETE / wl close on the focused window
+close_window(id)                    // or by window id
+minimize(id)  maximize(id)  restore(id)   // id form; all push to the native view
+move(id, x, y)  resize(id, w, h)          // native: the window really moves/resizes
+set_floating(id, true)              // re-tiles on unfloat
+set_gamma(1.1)  set_temperature(3500)  set_brightness(0.8)   // live-only (see below)
 set_wallpaper("~/Pictures/wall.png")
 set_compositing(true)  toggle_compositing()
 lock_screen()
@@ -110,10 +117,21 @@ log("message")                      // -> compositor log, [Havel] prefix
 zoom("in")  zoom("out")  zoom("reset")  zoom("toggle")
 zoom("push_start")  zoom("push_end")    // hold-to-zoom
 zoom("mode", "lens")                    // lens | strip | custom | fullscreen
-workspace(n)  workspace_next()  workspace_prev()
+workspace(n)  workspace_next()  workspace_prev()   // get_workspace() follows
 open_path("/home/me/file.txt")      // xdg-open
 reload_config()                     // re-read plugins.json + config.hv
 ```
+
+Window-state ops (`minimize`/`maximize`/`restore`/`move`/`resize`) act on
+the real surface: minimize hides the scene node, restore re-enables and
+raises it, maximize resizes to the output's work area — all verified via
+`get_window` queries and framebuffer captures.
+
+Workspace-only and opacity controls exist on the IPC surface but not as
+Havel host functions: `move_to_workspace`, `set_window_opacity`
+(plus `set_window_always_on_top`, `set_window_fullscreen`) — drive them
+via `havel_run` snippets from the shell or bind them through
+`plugin_command`.
 
 ### Settings read/write from scripts
 
@@ -122,13 +140,23 @@ the value is rejected). Typed keys validate before storing — a bad value
 never reaches the live map or the persisted store.
 
 ```havel
-settings("gamma", "1.2")            // float in (0,10]
+settings("gamma", "1.2")            // float in (0,10] — applies AND persists
 settings("brightness", "0.9")       // float in [0,1]
 settings("temperature", "4000")     // int in [1000,10000]
 settings("animations", "true")      // bool-ish
 settings("background_color", "0.09,0.09,0.14")
 settings("plugin.workspace_info_bar.height", "32")   // plugin.<name>.<key>
 g = settings("gamma")               // read back
+```
+
+`set_gamma` / `set_temperature` / `set_brightness` (and the IPC
+`set_gamma` etc.) apply the display change live but do **not** write the
+persisted store — only `settings(...)` persists. Rejected writes return
+`false` **in an expression context**; a statement-position call discards
+the result (see the traps below).
+
+```havel
+ok = settings("gamma", "99")        // false: 99 is out of (0,10]
 ```
 
 `settings.json` is the persisted key/value store behind this: written on
@@ -165,8 +193,13 @@ Per-plugin settings are reachable from scripts and IPC under the
 `plugin.<name>.<key>` settings namespace:
 
 ```havel
-settings("plugin.workspace_info_bar.height", "30")
+settings("plugin.workspace_info_bar.height", "30")   // reaches the plugin AND persists
+plugin_config("workspace_info_bar", "height", 30)    // reaches the plugin; session only
 ```
+
+Both paths notify the plugin immediately; `settings(...)` additionally
+persists into `settings.json`, `plugin_config(...)` writes the plugin's
+own in-memory store only (lost at restart unless also in plugins.json).
 
 ---
 
@@ -191,7 +224,7 @@ Command groups (59 registered):
 - **display** — `set_gamma`, `set_temperature`, `set_brightness`, `set_wallpaper`, `set_wallpaper_slideshow`
 - **workspaces** — `switch_to_workspace_named`, `switch_to_last_empty_workspace`, `set_workspace_name`, `set_workspace_tag`, `set_workspace_hidden`, `workspace_next`, `workspace_prev`
 - **settings/scripts** — `settings`, `reload_config`, `havel_eval`, `havel_run`, `subscribe`/`unsubscribe`
-- **files** — `open_path`, `file_list`, `file_info`, `file_copy`, `file_move`, `file_rename`, `file_delete`, `mkdir` (all paths confined to `$HOME`/`/tmp`)
+- **files** — `open_path`, `file_list`, `file_info`, `file_copy`, `file_move`, `file_rename`, `file_delete`, `file_mkdir` (all paths confined to `$HOME`/`/tmp`)
 - **notifications** — `notify`, `close_notification`
 - **session** — `lock_screen`, `unlock_screen`, `set_idle_lock`, `set_compositing`, `toggle_compositing`, `plugin_command`, `quit`
 
@@ -219,10 +252,12 @@ if x > 5 { ... }        // && || ! for logic — not and/or
 
 Common Havel traps for config authors:
 
-- no `f"{...}"` strings — use `"${var}"` interpolation
-- no `parseInt` — use `int()` / `num()`
+- prefer `"${var}"` interpolation (the native form); `f"{var}"` also
+  interpolates today but is not the house style
+- no `parseInt` — use `int()` / `num()` (both verified)
 - statement-position host calls discard values; wrap in `return` when the
-  REPL should print them
+  REPL should print them — and a `false` return from a rejected
+  `settings(...)` write is only visible in expression position
 - string concatenation with `+` works on strings, but prefer interpolation
 - postfix chains after a call are unreliable (`fn()[0]` returns the whole
   array, `fn()[0].field` the same) — bind first, then index:
@@ -247,3 +282,49 @@ What this repo boots with out of the box (no user files present):
 - settings.json starts nearly empty; the live map fills as you change
   things (gamma etc. shown above are examples, not pre-seeded)
 - config.hv is optional; absent means defaults only
+
+---
+
+## 6. Verification log
+
+Statements were executed against a live 2-output headless boot and their
+effects checked (IPC queries + `grim` pixel captures). Summary:
+
+- **Declarative**: `gaps`, `border_size`, `animations`,
+  `workspace_count` (range confirmed 1–10), `default_layout`,
+  `floating_rule`, `monitor_rule` (live: HEADLESS-1 landed at the
+  requested position and `get_monitors` reported it), `keybind` (both
+  `^!F9` sugar and `Meta+Return` name forms registered and visible in
+  `get_keybindings`), `plugin_config`, `settings(...)` — all execute and
+  take effect.
+- **background_color**: setting it changes the rendered background
+  (pixel-verified).
+- **Queries**: `get_monitors` (all seven fields), `get_windows`,
+  `get_workspace` (fixed during verification: it read the projection's
+  focused-window workspace and reported 0 with no windows; it now reads
+  `Server::activeWorkspaceId`, the same source `get_workspaces` uses).
+- **Window ops**: `move`, `resize` (position/size pixel- and query-
+  verified), `set_floating`, `minimize` (window visually hides),
+  `restore` (re-appears; also un-maximizes), `maximize`, `close_window`
+  (client exits), `focus`, `move_to_workspace` via IPC.
+  Three real bugs were found and fixed here: move/resize/fullscreen were
+  model-only (native push added), restore routed to maximize-toggle and
+  left minimized windows hidden (real `restoreWindow` + a
+  `havel_wlr_restore_view` that re-enables the scene node), and maximize
+  never applied the work-area geometry.
+- **Display**: `set_gamma`/`set_temperature`/`set_brightness` execute;
+  they apply live but do not persist — `settings(key, value)` is the
+  persisting path, and its typed validation rejects out-of-range values
+  (`false` in expression position).
+- **Wallpaper**: `set_wallpaper(path)` renders the image (pixel-verified),
+  `set_wallpaper("")` clears it.
+- **Session**: `lock_screen` → `is_screen_locked` true → `unlock_screen`
+  false again.
+- **IPC**: every command group probed; the one doc error found (the file
+  make-dir command is `file_mkdir`, not `mkdir`) is corrected above.
+- **Language traps**: f-strings do interpolate (doc corrected to style
+  guidance), `int()`/`num()` work, the postfix-chain limitation is real
+  and reproducible.
+- **reload_config**: re-runs config.hv (bindings count 48 → 49 with one
+  added `keybind`), leaves bindings intact when the config is broken
+  (ParseError, count unchanged), and succeeds when config.hv is absent.
