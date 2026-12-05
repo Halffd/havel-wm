@@ -328,3 +328,48 @@ effects checked (IPC queries + `grim` pixel captures). Summary:
 - **reload_config**: re-runs config.hv (bindings count 48 → 49 with one
   added `keybind`), leaves bindings intact when the config is broken
   (ParseError, count unchanged), and succeeds when config.hv is absent.
+
+---
+
+## 7. Capability map: scripting vs IPC vs native
+
+Not everything the compositor can do is reachable from config.hv. The
+full matrix, so a script author knows where the walls are:
+
+| Capability | Havel script | IPC | Native layer |
+|---|---|---|---|
+| Window move/resize/minimize/maximize/restore/close/focus | ✓ | ✓ | verified |
+| Fullscreen, opacity, always-on-top (by id) | — | ✓ | verified |
+| move_to_workspace, move_window_relative | — | ✓ | verified |
+| Monitors: geometry, primary, enabled | ✓ (`get_monitors`) | ✓ (`get_outputs`) | verified |
+| Live output placement | `monitor_rule` | — | verified |
+| Per-output gamma/brightness/temperature | — | — | bridge exists (`*_for_output`) |
+| Output scale | — | — | removed (honesty pass), unimplemented |
+| Zoom (all verbs, per-output index) | ✓ | ✓ | verified |
+| Screenshot (output) | — | ✓ async: result lands in `~/screenshot.png`, path arrives via `$XDG_RUNTIME_DIR/havel-screenshot-result.json` | via grim |
+| Window thumbnail capture | — | — | bridge exists (thumbnail pipeline) |
+| Pointer warp/click/scroll injection | — | ✓ (warp, click, scroll) | verified |
+| Key injection | ✓ (`io.injectKey`) | — | verified |
+| Cursor read / window-under-cursor | — | — | used internally by hit-testing |
+| Interactive drag trigger | — | — | decoration plugin uses it |
+| Workspaces: switch/count/next/prev | ✓ | ✓ | verified |
+| Workspaces: name/tag/hide, named switch, last-empty | — | ✓ | verified |
+| Settings store (persisted, validated) | ✓ | ✓ | verified |
+| Plugin config (session + persisted variants) | ✓ | ✓ | verified |
+| Notifications: send | ✓ | ✓ | verified |
+| Notifications: close/list | — | close only | daemon tracks toasts internally |
+| Lock screen / unlock / idle-lock | lock only | ✓ | verified |
+| Events (window/workspace/notify streams) | — | ✓ (`subscribe`) | 8 event kinds |
+| Compositor stats/version/keybindings/plugins lists | — | ✓ | verified |
+| File API (list/info/copy/move/rename/delete/mkdir, path-confined) | — | ✓ | verified |
+| Compositor quit | — | ✓ | `havel_wlr_quit` |
+
+The scripting TODO lives in `todo_scripting.md` (next to this file):
+every `—` above maps to a checklist entry with the native piece named,
+so most items are thin `hf_*` wrappers rather than new compositor work.
+The one structural gap worth calling out: **scripts cannot react to
+events**. The IPC stream carries window/workspace events and Havel has
+channels and goroutines, so `on_window(cb)`-style host functions that
+feed a channel are the natural fix — until then, config.hv is
+declarative-only and needs `havel_run` from outside for anything
+reactive.
