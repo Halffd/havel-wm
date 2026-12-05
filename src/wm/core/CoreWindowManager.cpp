@@ -229,14 +229,20 @@ void CoreWindowManager::focusPreviousWindow() {
 
 void CoreWindowManager::minimizeWindow(Window* window) {
     if (!window) return;
-    
+
     window->setMinimized(true);
+    // Native hide: havel_wlr_minimize_view hides the scene node. Without
+    // this the model said minimized=true while the window stayed on
+    // screen (same model/native split as move/resize/fullscreen).
+    if (window->view() && window->view()->nativeHandle()) {
+        havel_wlr_minimize_view(window->view()->nativeHandle());
+    }
     printf("[WindowManager] Minimized window %lu\n", window->id());
-    
+
     if (m_onMinimize) {
         m_onMinimize(window);
     }
-    
+
     // Focus next available window
     if (m_focusedWindow == window) {
         focusNextWindow();
@@ -245,18 +251,50 @@ void CoreWindowManager::minimizeWindow(Window* window) {
 
 void CoreWindowManager::maximizeWindow(Window* window) {
     if (!window) return;
-    
+
     window->setMaximized(!window->isMaximized());
-    
-    // Apply maximized geometry
-    if (window->isMaximized() && m_server) {
-        // Would get output geometry and maximize
-        // For now, just toggle the flag
+
+    // Apply maximized geometry: resize to the output's work area and
+    // push both to the native view. Model-only before (the flag flipped
+    // but nothing else changed - observed live).
+    if (m_server) {
+        Rect work{0, 0, m_server->getOutputWidth(), m_server->getOutputHeight()};
+        window->setGeometry(work.x, work.y, work.w, work.h);
+        if (window->view()) {
+            m_server->setViewPosition(window->view(), work.x, work.y, false);
+            m_server->setViewSize(window->view(), work.w, work.h, false);
+        }
     }
 }
 
 void CoreWindowManager::toggleMaximize(Window* window) {
     maximizeWindow(window);
+}
+
+void CoreWindowManager::restoreWindow(Window* window) {
+    if (!window) return;
+
+    // Restore = come back from minimized AND maximized. The IPC/`restore`
+    // path used to route here as toggleMaximize, which left a minimized
+    // window minimized (observed live: restore after minimize kept
+    // minimized=true and the window stayed hidden).
+    if (window->isMinimized()) {
+        window->setMinimized(false);
+        // Re-show the scene node: minimize hid it via
+        // havel_wlr_minimize_view; restore re-enables + raises + focuses.
+        if (window->view() && window->view()->nativeHandle()) {
+            havel_wlr_restore_view(window->view()->nativeHandle());
+        }
+    }
+    if (window->isMaximized()) {
+        window->setMaximized(false);
+        if (m_server && window->view()) {
+            Rect g = window->savedGeometry();
+            window->setGeometry(g.x, g.y, g.w, g.h);
+            m_server->setViewPosition(window->view(), g.x, g.y, false);
+            m_server->setViewSize(window->view(), g.w, g.h, false);
+        }
+    }
 }
 
 void CoreWindowManager::fullscreenWindow(Window* window, bool fullscreen) {

@@ -57,6 +57,7 @@ public:
     // === State Changes ===
     void minimizeWindow(Window* window);
     void maximizeWindow(Window* window);
+    void restoreWindow(Window* window);
     void toggleMaximize(Window* window);
     void fullscreenWindow(Window* window, bool fullscreen);
     void toggleFullscreen(Window* window);

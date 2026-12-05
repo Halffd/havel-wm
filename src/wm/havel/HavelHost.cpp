@@ -519,7 +519,11 @@ static int hf_inject_key(HavelState* H, void*) {
 
 static int hf_get_workspace(HavelState* H, void*) {
     auto* ctx = (HavelCompositorCtx*)havel_getuserdata(H);
-    uint32_t ws = ctx && ctx->server ? ctx->server->windowManager().getCurrentWorkspace() : 0;
+    // Server::activeWorkspaceId owns the truth: the WindowManager
+    // projection derives from its focused window, which reports 0 with
+    // no windows (observed live: workspace(2) switched but the script
+    // still read 0). The IPC get_workspaces path already reported 2.
+    uint32_t ws = ctx && ctx->server ? ctx->server->activeWorkspaceId() : 0;
     havel_pushinteger(H, (int64_t)ws);
     return HAVEL_OK;
 }

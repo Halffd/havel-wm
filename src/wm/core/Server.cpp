@@ -49,7 +49,7 @@ Server::Server() {
         if (Window* w = m_coreWindowManager.getWindow(id)) m_coreWindowManager.maximizeWindow(w);
     };
     actions.restore = [this](uint64_t id) {
-        if (Window* w = m_coreWindowManager.getWindow(id)) m_coreWindowManager.toggleMaximize(w);
+        if (Window* w = m_coreWindowManager.getWindow(id)) m_coreWindowManager.restoreWindow(w);
     };
     // closeWindow's m_onClose callback sends the actual WM_DELETE/wl close
     // through the view's native handle; nothing ever registered it, so IPC

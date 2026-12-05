@@ -46,6 +46,7 @@ public:
 
     // Workspace management
     Workspace* activeWorkspace() const;
+    uint32_t activeWorkspaceId() const { return m_activeWorkspace; }
     void setActiveWorkspace(uint32_t id);
     void workspaceStep(bool backwards);
     void workspaceStepTo(uint32_t target);

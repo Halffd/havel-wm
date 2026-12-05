@@ -4723,10 +4723,32 @@ void havel_wlr_set_view_fullscreen(void* c_view, bool fullscreen) {
 
 void havel_wlr_minimize_view(void* c_view) {
     if (!c_view) return;
-    
+
     // Call the registered callback
     if (g_view_minimize) {
         g_view_minimize(c_view);
+    }
+}
+
+// The reverse of minimize: cpp_impl_view_minimize only DISABLES the
+// view's scene node, so restore must re-enable it. Without this a
+// restored window stayed invisible (the model flag flipped, the node
+// stayed disabled - observed live with a foot terminal).
+void havel_wlr_restore_view(void* c_view) {
+    if (!c_view) return;
+    enum havel_view_kind kind = *(enum havel_view_kind*)c_view;
+    struct wlr_scene_tree *scene_tree = NULL;
+    if (kind == HAVEL_VIEW_XDG) {
+        scene_tree = ((struct havel_xdg_view*)c_view)->scene_tree;
+    } else if (kind == HAVEL_VIEW_XWAYLAND) {
+        scene_tree = ((struct havel_xwayland_view*)c_view)->scene_tree;
+    }
+    if (scene_tree) {
+        wlr_scene_node_set_enabled(&scene_tree->node, true);
+        wlr_scene_node_raise_to_top(&scene_tree->node);
+    }
+    if (g_view_focus) {
+        g_view_focus(c_view);
     }
 }
 
