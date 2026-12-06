@@ -384,6 +384,26 @@ set_target_properties(wlr_bridge PROPERTIES
 # so it only builds when the language actually links.
 option(ENABLE_HAVEL_LANG "Embed the Havel language (config.hv, havel_run IPC)" ON)
 
+# The Havel language dependency: the compositor links the language archives
+# of the Havel monorepo. The dependency is pinned to a fixed commit, so a
+# build always uses the same language implementation.
+#
+#   HAVEL_DEPENDENCY_REPOSITORY - where the monorepo comes from
+#   HAVEL_DEPENDENCY_COMMIT     - the pinned commit
+#   HAVEL_FETCH_DEPENDENCY      - fetch and build the pinned dependency
+#   HAVEL_ARCHIVE_DIR           - use a prebuilt archive dir instead
+#   HAVEL_SOURCE_DIR            - the monorepo source dir (the C API headers)
+set(HAVEL_DEPENDENCY_REPOSITORY "https://github.com/Halffd/Havel.git"
+    CACHE STRING "Repository the Havel language dependency is fetched from")
+set(HAVEL_DEPENDENCY_COMMIT "5de2aee20cae3537884af6d3f0e47ba1744ea941"
+    CACHE STRING "Commit of the Havel monorepo the language dependency is pinned to")
+option(HAVEL_FETCH_DEPENDENCY
+    "Fetch and build the pinned Havel language dependency" OFF)
+set(HAVEL_ARCHIVE_DIR "" CACHE PATH
+    "Monorepo build dir providing the Havel static archives (default: search)")
+set(HAVEL_SOURCE_DIR "" CACHE PATH
+    "Havel monorepo source dir providing the C API headers")
+
 set(HAVEL_EMBED_AVAILABLE OFF)
 set(HAVEL_RUNTIME_LIB "")
 set(HAVEL_COMPILER_LIB "")
@@ -391,39 +411,106 @@ set(HAVEL_MODULES_LIB "")
 set(HAVEL_CORE_LIB "")
 set(HAVEL_LANG_LIB "")
 set(HAVEL_WAYLAND_PROTOS_LIB "")
+set(HAVEL_CAPI_INCLUDE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../src/havel-lang/capi")
+# ON when the dependency's archives are produced by the build itself (the
+# fetched dependency): they do not exist at configure time.
+set(HAVEL_DEPENDENCY_BUILT_AT_BUILD_TIME OFF)
 if(ENABLE_HAVEL_LANG)
-    # HAVEL_ARCHIVE_DIR selects which monorepo build tree provides the
-    # archives. Prefer the current split archives (runtime/compiler/modules/
-    # core); retain the old monolithic libhavel_lang.a fallback for older
-    # sibling builds. A private out-of-source tree (configured with
-    # ENABLE_QT=OFF) keeps the embedded build reproducible.
-    set(HAVEL_ARCHIVE_DIR "" CACHE PATH
-        "Monorepo build dir providing the Havel static archives (default: search)")
+    # The dependency sources: the monorepo checkout the archives and the C
+    # API headers come from.
+    set(_havel_source_dir "${HAVEL_SOURCE_DIR}")
+    if(NOT _havel_source_dir)
+        set(_havel_source_dir "${CMAKE_CURRENT_SOURCE_DIR}/..")
+    endif()
+    set(HAVEL_CAPI_INCLUDE_DIR "${_havel_source_dir}/src/havel-lang/capi")
 
     set(_havel_archive_dirs "")
-    if(HAVEL_ARCHIVE_DIR)
+    if(HAVEL_FETCH_DEPENDENCY AND NOT HAVEL_ARCHIVE_DIR)
+        # The pinned dependency: clone the monorepo at the pinned commit and
+        # build the language archives from it. The archives are produced at
+        # build time, so the embed is enabled without a configure-time
+        # filesystem check.
+        set(_havel_dep_source "${CMAKE_BINARY_DIR}/_deps/havel-src")
+        set(_havel_dep_build "${CMAKE_BINARY_DIR}/_deps/havel-build")
+        include(ExternalProject)
+        # The monorepo's index carries a gitlink for havel-wm without a
+        # .gitmodules entry, so the submodule update would fail. The
+        # language archives do not need it: no submodules are checked out.
+        if(POLICY CMP0097)
+            cmake_policy(SET CMP0097 NEW)
+        endif()
+        ExternalProject_Add(havel_lang_dependency
+            GIT_REPOSITORY "${HAVEL_DEPENDENCY_REPOSITORY}"
+            GIT_TAG "${HAVEL_DEPENDENCY_COMMIT}"
+            GIT_SUBMODULES ""
+            SOURCE_DIR "${_havel_dep_source}"
+            BINARY_DIR "${_havel_dep_build}"
+            CMAKE_ARGS
+                -DCMAKE_C_COMPILER=${CMAKE_C_COMPILER}
+                -DCMAKE_CXX_COMPILER=${CMAKE_CXX_COMPILER}
+                -DCMAKE_BUILD_TYPE=Debug
+                -DENABLE_QT=OFF
+                -DENABLE_QT_UI_BACKEND=OFF
+                -DENABLE_LLVM=OFF
+                -DENABLE_TESTS=OFF
+                -DENABLE_HVTEST=OFF
+                -DENABLE_HVDB=OFF
+                -DENABLE_HAVEL_DAP=OFF
+                -DENABLE_ASAN=OFF
+                -DENABLE_UBSAN=OFF
+            BUILD_BYPRODUCTS
+                "${_havel_dep_build}/libhavel_runtime.a"
+                "${_havel_dep_build}/libhavel_compiler.a"
+                "${_havel_dep_build}/libhavel_modules.a"
+                "${_havel_dep_build}/libhavel_core.a"
+                "${_havel_dep_build}/libwayland-protos.a"
+            BUILD_COMMAND ${CMAKE_COMMAND} --build <BINARY_DIR>
+                --target havel_runtime havel_compiler havel_modules
+                         havel_core wayland-protos
+            INSTALL_COMMAND ""
+            USES_TERMINAL_DOWNLOAD ON
+            USES_TERMINAL_CONFIGURE ON
+            USES_TERMINAL_BUILD ON
+        )
+        list(APPEND _havel_archive_dirs "${_havel_dep_build}")
+        set(_havel_source_dir "${_havel_dep_source}")
+        set(HAVEL_CAPI_INCLUDE_DIR "${_havel_source_dir}/src/havel-lang/capi")
+        set(HAVEL_RUNTIME_LIB "${_havel_dep_build}/libhavel_runtime.a")
+        set(HAVEL_COMPILER_LIB "${_havel_dep_build}/libhavel_compiler.a")
+        set(HAVEL_MODULES_LIB "${_havel_dep_build}/libhavel_modules.a")
+        set(HAVEL_CORE_LIB "${_havel_dep_build}/libhavel_core.a")
+        set(HAVEL_WAYLAND_PROTOS_LIB "${_havel_dep_build}/libwayland-protos.a")
+        set(HAVEL_EMBED_AVAILABLE ON)
+        set(HAVEL_DEPENDENCY_BUILT_AT_BUILD_TIME ON)
+    elseif(HAVEL_ARCHIVE_DIR)
+        # A prebuilt archive tree: the developer builds the monorepo
+        # separately and points the compositor at it.
         list(APPEND _havel_archive_dirs "${HAVEL_ARCHIVE_DIR}")
     else()
+        # The sibling monorepo build trees (the compositor lives inside the
+        # monorepo checkout).
         list(APPEND _havel_archive_dirs
             "${CMAKE_CURRENT_SOURCE_DIR}/../build-debug"
             "${CMAKE_CURRENT_SOURCE_DIR}/../build-release"
             "${CMAKE_CURRENT_SOURCE_DIR}/../build")
     endif()
 
-    foreach(_archive_dir IN LISTS _havel_archive_dirs)
-        if(EXISTS "${_archive_dir}/libhavel_runtime.a"
-                AND EXISTS "${_archive_dir}/libhavel_compiler.a"
-                AND EXISTS "${_archive_dir}/libhavel_modules.a"
-                AND EXISTS "${_archive_dir}/libhavel_core.a")
-            set(HAVEL_RUNTIME_LIB "${_archive_dir}/libhavel_runtime.a")
-            set(HAVEL_COMPILER_LIB "${_archive_dir}/libhavel_compiler.a")
-            set(HAVEL_MODULES_LIB "${_archive_dir}/libhavel_modules.a")
-            set(HAVEL_CORE_LIB "${_archive_dir}/libhavel_core.a")
-            set(HAVEL_WAYLAND_PROTOS_LIB "${_archive_dir}/libwayland-protos.a")
-            set(HAVEL_EMBED_AVAILABLE ON)
-            break()
-        endif()
-    endforeach()
+    if(NOT HAVEL_EMBED_AVAILABLE)
+        foreach(_archive_dir IN LISTS _havel_archive_dirs)
+            if(EXISTS "${_archive_dir}/libhavel_runtime.a"
+                    AND EXISTS "${_archive_dir}/libhavel_compiler.a"
+                    AND EXISTS "${_archive_dir}/libhavel_modules.a"
+                    AND EXISTS "${_archive_dir}/libhavel_core.a")
+                set(HAVEL_RUNTIME_LIB "${_archive_dir}/libhavel_runtime.a")
+                set(HAVEL_COMPILER_LIB "${_archive_dir}/libhavel_compiler.a")
+                set(HAVEL_MODULES_LIB "${_archive_dir}/libhavel_modules.a")
+                set(HAVEL_CORE_LIB "${_archive_dir}/libhavel_core.a")
+                set(HAVEL_WAYLAND_PROTOS_LIB "${_archive_dir}/libwayland-protos.a")
+                set(HAVEL_EMBED_AVAILABLE ON)
+                break()
+            endif()
+        endforeach()
+    endif()
 
     if(NOT HAVEL_EMBED_AVAILABLE)
         foreach(_archive_dir IN LISTS _havel_archive_dirs)
@@ -523,14 +610,23 @@ if(HAVEL_EMBED_AVAILABLE)
         target_link_options(${PROJECT_NAME} PRIVATE -fuse-ld=lld)
     endif()
     target_include_directories(${PROJECT_NAME} PRIVATE
-        "${CMAKE_CURRENT_SOURCE_DIR}/../src/havel-lang/capi"
+        "${HAVEL_CAPI_INCLUDE_DIR}"
     )
+    # The fetched dependency builds its archives at build time: the
+    # compositor waits for them before it links.
+    if(TARGET havel_lang_dependency)
+        add_dependencies(${PROJECT_NAME} havel_lang_dependency)
+    endif()
 
     # Keep all Havel archives in one group. Their dependency graph contains
     # cycles (core's EventBridge references runtime EventRuntime, while
     # runtime host functions reference core services), and a single-pass
     # archive scan otherwise drops members pulled late.
-    if(EXISTS "${HAVEL_WAYLAND_PROTOS_LIB}")
+    # The fetched dependency's archives only exist after the dependency
+    # build ran, so the file check cannot gate them there.
+    if(HAVEL_WAYLAND_PROTOS_LIB
+            AND (EXISTS "${HAVEL_WAYLAND_PROTOS_LIB}"
+                 OR HAVEL_DEPENDENCY_BUILT_AT_BUILD_TIME))
         list(APPEND _havel_link_archives "${HAVEL_WAYLAND_PROTOS_LIB}")
     endif()
     target_link_libraries(${PROJECT_NAME} PRIVATE

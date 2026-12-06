@@ -465,6 +465,47 @@ cmake --build build
 ./build/bin/havel-wm
 ```
 
+### Havel language dependency
+
+The compositor embeds the Havel language (`config.hv`, the `havel_run` IPC
+command). The language lives in the Havel monorepo, and the compositor
+pins it to a fixed commit:
+
+- `HAVEL_DEPENDENCY_REPOSITORY` - the monorepo (default:
+  `https://github.com/Halffd/Havel.git`)
+- `HAVEL_DEPENDENCY_COMMIT` - the pinned commit (currently
+  `5de2aee20cae3537884af6d3f0e47ba1744ea941`)
+
+Build the pinned dependency together with the compositor:
+
+```bash
+# Configure: clones the monorepo at the pinned commit and builds the
+# language archives from it
+cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=Debug -DHAVEL_FETCH_DEPENDENCY=ON
+
+# Build: the dependency is built first, then the compositor links it
+cmake --build build
+```
+
+The monorepo lands in `build/_deps/havel-src`, its archives in
+`build/_deps/havel-build`. The archives are built without the sanitizers
+and without the LLVM JIT, so they link into a sanitized compositor build
+and the language runs in the bytecode VM.
+
+A monorepo tree that is built separately can be used instead:
+
+```bash
+cmake -B build -G Ninja -DENABLE_HAVEL_LANG=ON \
+  -DHAVEL_ARCHIVE_DIR=/path/to/havel/build-debug \
+  -DHAVEL_SOURCE_DIR=/path/to/havel
+```
+
+`HAVEL_ARCHIVE_DIR` is the build tree with `libhavel_runtime.a`,
+`libhavel_compiler.a`, `libhavel_modules.a` and `libhavel_core.a`;
+`HAVEL_SOURCE_DIR` is the monorepo checkout the C API headers come from.
+Without both, the compositor looks for the sibling monorepo build trees
+(`../build-debug`, `../build-release`, `../build`).
+
 ### Running Tests
 
 ```bash
