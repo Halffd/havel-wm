@@ -420,6 +420,27 @@ public:
     // the IPC commands use)
     havel::WindowManager& windowManager() { return m_windowManager; }
 
+    // Introspection accessors for the Havel host fns (same data the IPC
+    // query twins return).
+    DisplaySettings* displaySettings() { return &m_displaySettings; }
+    const std::vector<Keybinding>& keybindingsForScripts() const {
+        return m_keybindingManager.bindings();
+    }
+
+    // Workspace metadata + switching, public for the Havel host fns
+    // (get_workspaces / set_workspace_* / switch_to_workspace_named);
+    // the same paths the IPC twins take.
+    std::string workspaceName(uint32_t id) const;
+    void setWorkspaceName(uint32_t id, const std::string& name);
+    std::string workspaceTag(uint32_t id) const;
+    void setWorkspaceTag(uint32_t id, const std::string& tag);
+    bool workspaceHidden(uint32_t id) const;
+    void setWorkspaceHidden(uint32_t id, bool hidden);
+    int workspaceByName(const std::string& name) const;
+    int workspaceByTag(const std::string& tag) const;
+    int lastEmptyWorkspace() const;
+    void moveViewToWorkspaceRelative(bool next);
+
     // Generic command spawn (fork+exec, no shell) - same path
     // spawnTerminal() uses
     void spawnCommand(const char* cmd);
@@ -606,26 +627,8 @@ private:
     void toggleAlwaysOnTop();
     void focusFirstLastView(bool first);
     void moveViewToWorkspace(uint32_t ws);
-    void moveViewToWorkspaceRelative(bool next);
-    // The last workspace with no windows on it, or -1 when every
-    // workspace holds one. Used by the "move to empty" and "go to empty"
-    // keybindings.
-    int lastEmptyWorkspace() const;
     void moveViewToLastEmptyWorkspace();
     void switchToLastEmptyWorkspace();
-
-    // Special workspaces: a workspace can carry a name/tag and a role
-    // (normal, hidden, empty-group) so scripts and the panel can address
-    // them by meaning instead of index.
-    std::string workspaceName(uint32_t id) const;
-    void setWorkspaceName(uint32_t id, const std::string& name);
-    std::string workspaceTag(uint32_t id) const;
-    void setWorkspaceTag(uint32_t id, const std::string& tag);
-    bool workspaceHidden(uint32_t id) const;
-    void setWorkspaceHidden(uint32_t id, bool hidden);
-    // The named/tagged workspace's index, or -1 when no match.
-    int workspaceByName(const std::string& name) const;
-    int workspaceByTag(const std::string& tag) const;
     void quit();
 
     // View manipulation through C callbacks (with optional animation)

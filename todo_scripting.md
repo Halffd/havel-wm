@@ -1,13 +1,20 @@
 # Scripting gaps — Havel host functions still missing
 
-Derived from the CONFIG.md verification pass. **2026-12-05: batch 1
+Derived from the CONFIG.md verification pass. **2026-12-05: batches 1+2
 landed** — window ops by id (`move_to_workspace`, `set_window_opacity`,
 `set_window_fullscreen`, `set_window_always_on_top`), input injection
 (`warp_cursor`, `click_pointer`, `scroll_pointer`, `pointer_position`),
 per-output display (`set_output_gamma/brightness/temperature`) and
 session queries (`unlock_screen`, `is_screen_locked`, `set_idle_lock`,
-`get_stats`). All verified live; 108 harness checks pass (the OpenGL
-smoke remains environment-blocked: no DRM render node here). every capability the
+`get_stats`). Batch 2: workspace metadata and switching
+(`get_workspaces`, `set_workspace_name/tag/hidden`,
+`switch_to_workspace_named`, `switch_to_last_empty_workspace`,
+`move_window_relative`) and introspection (`get_version`,
+`get_compositing`, `get_display_settings`, `get_keybindings`). All
+verified live; harness 108 passed (the OpenGL smoke remains
+environment-blocked: no DRM render node here). Also verified and added
+to the doc traps: `x.toString()` on int/bool is `nil` — `str(x)` or
+`"${x}"` instead. every capability the
 compositor already has (C bridge function, IPC command, or C++-only
 path) that a config.hv script cannot reach today. Ordering is by
 expected script-author value; each entry names the existing native
@@ -39,7 +46,7 @@ too.
 - [ ] `window_geometry(id)` → {x, y, w, h} — **native**:
       `havel_wlr_get_view_geometry` (already the source for
       get_window).
-- [ ] `move_window_relative(id, dx, dy)` — **native**: geometry read +
+- [x] `move_window_relative(id, dx, dy)` — **native**: geometry read +
       move. IPC twin exists.
 
 ## Input
@@ -97,12 +104,12 @@ too.
 
 ## Workspaces
 
-- [ ] `set_workspace_name(ws, name)` / `set_workspace_tag(ws, tag)` /
+- [x] `set_workspace_name(ws, name)` / `set_workspace_tag(ws, tag)` /
       `set_workspace_hidden(ws, on)` — **native**: IPC twins exist and
       are verified (`get_workspaces` reflects name/tag/hidden).
-- [ ] `switch_to_workspace_named(name)` — **native**: IPC twin exists
+- [x] `switch_to_workspace_named(name)` — **native**: IPC twin exists
       (error message "No workspace matching..." verified).
-- [ ] `switch_to_last_empty_workspace()` — **native**: IPC twin exists
+- [x] `switch_to_last_empty_workspace()` — **native**: IPC twin exists
       (returns the workspace id).
 - [ ] `get_workspaces()` → full list (id, name, tag, hidden,
       window_count, windows[]) — **native**: same source as the IPC
@@ -135,16 +142,16 @@ too.
 
 - [x] `get_stats()` → {uptime_ms, windows, fps, ...} — **native**: IPC
       twin exists.
-- [ ] `get_version()` → {name, version, wlroots} — **native**: IPC twin
+- [x] `get_version()` → {name, version, wlroots} — **native**: IPC twin
       exists.
-- [ ] `get_keybindings()` → list — **native**: IPC twin exists (used by
+- [x] `get_keybindings()` → list — **native**: IPC twin exists (used by
       the verification suite).
 - [ ] `get_plugins()` → list — **native**: IPC twin exists.
 - [ ] `is_screen_locked()` → bool — **native**: IPC twin exists
       (lock_screen has a host fn; its query does not).
-- [ ] `get_compositing()` → bool — **native**: IPC twin exists
+- [x] `get_compositing()` → bool — **native**: IPC twin exists
       (`toggle_compositing` has a host fn; the query does not).
-- [ ] `get_display_settings()` → {brightness, gamma, temperature} —
+- [x] `get_display_settings()` → {brightness, gamma, temperature} —
       **native**: IPC twin exists.
 
 ## Files

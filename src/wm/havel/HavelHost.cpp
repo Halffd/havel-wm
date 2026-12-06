@@ -479,6 +479,160 @@ static int hf_get_stats(HavelState* H, void*) {
     return HAVEL_OK;
 }
 
+// ---- workspaces: metadata and named/empty switching (IPC-twin paths) ----
+static int hf_get_workspaces(HavelState* H, void*) {
+    auto* ctx = (HavelCompositorCtx*)havel_getuserdata(H);
+    havel_pusharray(H);
+    if (!ctx || !ctx->server) return HAVEL_OK;
+    auto* s = ctx->server;
+    for (uint32_t i = 0; i < s->workspaceCount(); i++) {
+        havel_pushobject(H);
+        havel_pushinteger(H, (int64_t)i);
+        havel_setfield(H, -2, "id");
+        havel_pushboolean(H, i == s->activeWorkspaceId() ? 1 : 0);
+        havel_setfield(H, -2, "active");
+        havel_pushstring(H, s->workspaceName(i).c_str());
+        havel_setfield(H, -2, "name");
+        havel_pushstring(H, s->workspaceTag(i).c_str());
+        havel_setfield(H, -2, "tag");
+        havel_pushboolean(H, s->workspaceHidden(i) ? 1 : 0);
+        havel_setfield(H, -2, "hidden");
+        havel_arrayappend(H, -2);
+    }
+    return HAVEL_OK;
+}
+
+static int hf_set_workspace_name(HavelState* H, void*) {
+    auto* ctx = (HavelCompositorCtx*)havel_getuserdata(H);
+    int64_t ws = arg_int(H, 0);
+    const char* name = havel_gettop(H) >= 2 ? arg_str(H, 1) : "";
+    if (ctx && ctx->server && ws >= 0 && (uint32_t)ws < ctx->server->workspaceCount()) {
+        ctx->server->setWorkspaceName((uint32_t)ws, name ? name : "");
+    }
+    havel_pushnil(H);
+    return HAVEL_OK;
+}
+
+static int hf_set_workspace_tag(HavelState* H, void*) {
+    auto* ctx = (HavelCompositorCtx*)havel_getuserdata(H);
+    int64_t ws = arg_int(H, 0);
+    const char* tag = havel_gettop(H) >= 2 ? arg_str(H, 1) : "";
+    if (ctx && ctx->server && ws >= 0 && (uint32_t)ws < ctx->server->workspaceCount()) {
+        ctx->server->setWorkspaceTag((uint32_t)ws, tag ? tag : "");
+    }
+    havel_pushnil(H);
+    return HAVEL_OK;
+}
+
+static int hf_set_workspace_hidden(HavelState* H, void*) {
+    auto* ctx = (HavelCompositorCtx*)havel_getuserdata(H);
+    int64_t ws = arg_int(H, 0);
+    int hidden = havel_gettop(H) >= 2 ? havel_toboolean(H, 1) : 0;
+    if (ctx && ctx->server && ws >= 0 && (uint32_t)ws < ctx->server->workspaceCount()) {
+        ctx->server->setWorkspaceHidden((uint32_t)ws, hidden != 0);
+    }
+    havel_pushnil(H);
+    return HAVEL_OK;
+}
+
+static int hf_switch_to_workspace_named(HavelState* H, void*) {
+    auto* ctx = (HavelCompositorCtx*)havel_getuserdata(H);
+    const char* name = havel_gettop(H) >= 1 ? arg_str(H, 0) : "";
+    if (ctx && ctx->server && name && *name) {
+        int ws = ctx->server->workspaceByName(name);
+        if (ws < 0) ws = ctx->server->workspaceByTag(name);
+        if (ws >= 0) {
+            ctx->server->workspaceStepTo((uint32_t)ws);
+            havel_pushinteger(H, (int64_t)ws);
+            return HAVEL_OK;
+        }
+    }
+    havel_pushinteger(H, -1);
+    return HAVEL_OK;
+}
+
+static int hf_switch_to_last_empty_workspace(HavelState* H, void*) {
+    auto* ctx = (HavelCompositorCtx*)havel_getuserdata(H);
+    if (ctx && ctx->server) {
+        int ws = ctx->server->lastEmptyWorkspace();
+        if (ws >= 0) {
+            ctx->server->workspaceStepTo((uint32_t)ws);
+            havel_pushinteger(H, (int64_t)ws);
+            return HAVEL_OK;
+        }
+    }
+    havel_pushinteger(H, -1);
+    return HAVEL_OK;
+}
+
+static int hf_move_window_relative(HavelState* H, void*) {
+    auto* ctx = (HavelCompositorCtx*)havel_getuserdata(H);
+    const char* dir = havel_gettop(H) >= 1 ? arg_str(H, 0) : "next";
+    if (ctx && ctx->server) {
+        ctx->server->moveViewToWorkspaceRelative(dir && std::string(dir) == "prev");
+    }
+    havel_pushnil(H);
+    return HAVEL_OK;
+}
+
+// ---- introspection (the IPC query twins' data, script-shaped) ----
+static int hf_get_version(HavelState* H, void*) {
+    havel_pushobject(H);
+    havel_pushstring(H, "Havel WM");
+    havel_setfield(H, -2, "name");
+    havel_pushstring(H, "0.1.0");
+    havel_setfield(H, -2, "version");
+    havel_pushstring(H, "0.20");
+    havel_setfield(H, -2, "wlroots");
+    return HAVEL_OK;
+}
+
+static int hf_get_compositing(HavelState* H, void*) {
+    auto* ctx = (HavelCompositorCtx*)havel_getuserdata(H);
+    bool on = ctx && ctx->server && ctx->server->compositingEnabled();
+    havel_pushboolean(H, on ? 1 : 0);
+    return HAVEL_OK;
+}
+
+static int hf_get_display_settings(HavelState* H, void*) {
+    auto* ctx = (HavelCompositorCtx*)havel_getuserdata(H);
+    havel_pushobject(H);
+    if (ctx && ctx->server) {
+        auto* ds = ctx->server->displaySettings();
+        havel_pushnumber(H, ds->gamma());
+        havel_setfield(H, -2, "gamma");
+        havel_pushnumber(H, (double)ds->temperature());
+        havel_setfield(H, -2, "temperature");
+        havel_pushnumber(H, ds->brightness());
+        havel_setfield(H, -2, "brightness");
+        havel_pushboolean(H, ds->isGrayscaleEnabled() ? 1 : 0);
+        havel_setfield(H, -2, "grayscale");
+        havel_pushboolean(H, ds->isNegativeEnabled() ? 1 : 0);
+        havel_setfield(H, -2, "negative");
+    }
+    return HAVEL_OK;
+}
+
+// get_keybindings(): [{modifiers, keysym, name}, ...] - the same rows the
+// IPC command returns, so scripts can document or re-bind defensively.
+static int hf_get_keybindings(HavelState* H, void*) {
+    auto* ctx = (HavelCompositorCtx*)havel_getuserdata(H);
+    havel_pusharray(H);
+    if (ctx && ctx->server) {
+        for (const auto& kb : ctx->server->keybindingsForScripts()) {
+            havel_pushobject(H);
+            havel_pushinteger(H, (int64_t)kb.modifiers);
+            havel_setfield(H, -2, "modifiers");
+            havel_pushinteger(H, (int64_t)kb.keysym);
+            havel_setfield(H, -2, "keysym");
+            havel_pushstring(H, kb.name.c_str());
+            havel_setfield(H, -2, "name");
+            havel_arrayappend(H, -2);
+        }
+    }
+    return HAVEL_OK;
+}
+
 // zoom(action, output = 0): "in"|"out"|"reset"|"toggle"|"mode" on one
 // output, or "status" pushing the JSON state string.
 static int hf_zoom(HavelState* H, void*) {
@@ -1162,6 +1316,28 @@ void HavelHost::registerHostFunctions() {
     havel_pushcfunction_with_ctx(m_H, hf_set_idle_lock, nullptr, "set_idle_lock");
     havel_pop(m_H, 1);
     havel_pushcfunction_with_ctx(m_H, hf_get_stats, nullptr, "get_stats");
+    havel_pop(m_H, 1);
+    havel_pushcfunction_with_ctx(m_H, hf_get_version, nullptr, "get_version");
+    havel_pop(m_H, 1);
+    havel_pushcfunction_with_ctx(m_H, hf_get_compositing, nullptr, "get_compositing");
+    havel_pop(m_H, 1);
+    havel_pushcfunction_with_ctx(m_H, hf_get_display_settings, nullptr, "get_display_settings");
+    havel_pop(m_H, 1);
+    havel_pushcfunction_with_ctx(m_H, hf_get_keybindings, nullptr, "get_keybindings");
+    havel_pop(m_H, 1);
+    havel_pushcfunction_with_ctx(m_H, hf_get_workspaces, nullptr, "get_workspaces");
+    havel_pop(m_H, 1);
+    havel_pushcfunction_with_ctx(m_H, hf_set_workspace_name, nullptr, "set_workspace_name");
+    havel_pop(m_H, 1);
+    havel_pushcfunction_with_ctx(m_H, hf_set_workspace_tag, nullptr, "set_workspace_tag");
+    havel_pop(m_H, 1);
+    havel_pushcfunction_with_ctx(m_H, hf_set_workspace_hidden, nullptr, "set_workspace_hidden");
+    havel_pop(m_H, 1);
+    havel_pushcfunction_with_ctx(m_H, hf_switch_to_workspace_named, nullptr, "switch_to_workspace_named");
+    havel_pop(m_H, 1);
+    havel_pushcfunction_with_ctx(m_H, hf_switch_to_last_empty_workspace, nullptr, "switch_to_last_empty_workspace");
+    havel_pop(m_H, 1);
+    havel_pushcfunction_with_ctx(m_H, hf_move_window_relative, nullptr, "move_window_relative");
     havel_pop(m_H, 1);
     havel_pushcfunction_with_ctx(m_H, hf_zoom, nullptr, "zoom");
     havel_pop(m_H, 1);

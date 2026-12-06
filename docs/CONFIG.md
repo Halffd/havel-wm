@@ -127,6 +127,15 @@ pointer_position()                    // {x, y}
 set_output_gamma(i, 1.0)  set_output_brightness(i, 0.9)  set_output_temperature(i, 6500)
 lock_screen()  unlock_screen()  is_screen_locked()  set_idle_lock(seconds)
 get_stats()                           // {uptime_ms, window_count, workspace_count}
+get_version()                         // {name, version, wlroots}
+get_compositing()  get_display_settings()   // {gamma, temperature, brightness, ...}
+get_keybindings()                     // [{modifiers, keysym, name}, ...]
+get_workspaces()                      // [{id, active, name, tag, hidden}, ...]
+set_workspace_name(ws, "name")  set_workspace_tag(ws, "tag")  set_workspace_hidden(ws, on)
+switch_to_workspace_named("docs")     // returns the workspace id, -1 if no match
+switch_to_last_empty_workspace()      // returns the id, -1 if all occupied
+move_window_relative("next")          // "next" | "prev", skips hidden
+lock_screen()  unlock_screen()  is_screen_locked()  set_idle_lock(seconds)
 open_path("/home/me/file.txt")      // xdg-open
 reload_config()                     // re-read plugins.json + config.hv
 ```
@@ -272,6 +281,8 @@ Common Havel traps for config authors:
   array, `fn()[0].field` the same) — bind first, then index:
   `m = get_monitors()` → `m[0].name` works; a live repro exists against
   the parser in havel-lang
+- `x.toString()` on an int/bool evaluates to `nil` — use `str(x)` or
+  `"${x}"` (both verified)
 
 Full language docs: the havel-lang repo (`/host/havel`), `modules/std/`
 for the standard library.
@@ -349,7 +360,7 @@ full matrix, so a script author knows where the walls are:
 |---|---|---|---|
 | Window move/resize/minimize/maximize/restore/close/focus | ✓ | ✓ | verified |
 | Fullscreen, opacity, always-on-top (by id) | ✓ | ✓ | verified |
-| move_to_workspace (by id) | ✓ | ✓ | verified |
+| move_to_workspace (by id), move_window_relative | ✓ | ✓ | verified |
 | move_window_relative | — | ✓ | verified |
 | Monitors: geometry, primary, enabled | ✓ (`get_monitors`) | ✓ (`get_outputs`) | verified |
 | Live output placement | `monitor_rule` | — | verified |
@@ -364,14 +375,15 @@ full matrix, so a script author knows where the walls are:
 | Cursor read / window-under-cursor | — | — | used internally by hit-testing |
 | Interactive drag trigger | — | — | decoration plugin uses it |
 | Workspaces: switch/count/next/prev | ✓ | ✓ | verified |
-| Workspaces: name/tag/hide, named switch, last-empty | — | ✓ | verified |
+| Workspaces: name/tag/hide, named switch, last-empty, full list | ✓ | ✓ | verified |
 | Settings store (persisted, validated) | ✓ | ✓ | verified |
 | Plugin config (session + persisted variants) | ✓ | ✓ | verified |
 | Notifications: send | ✓ | ✓ | verified |
 | Notifications: close/list | — | close only | daemon tracks toasts internally |
 | Lock screen / unlock / idle-lock / locked query | ✓ | ✓ | verified |
 | Events (window/workspace/notify streams) | — | ✓ (`subscribe`) | 8 event kinds |
-| Compositor stats/version/keybindings/plugins lists | stats | ✓ | verified |
+| Compositor stats/version/compositing/display-settings/keybindings | ✓ | ✓ | verified |
+| Plugins list | — | ✓ | verified |
 | File API (list/info/copy/move/rename/delete/mkdir, path-confined) | — | ✓ | verified |
 | Compositor quit | — | ✓ | `havel_wlr_quit` |
 
