@@ -857,9 +857,15 @@ if [ ! -x "$DECO_RED" ]; then
     skip "window decorations (wlred probe not built)"
 else
     DECO_PIDS=""
+    # The mapping count is taken BEFORE the probe starts: the probe can
+    # map within a few milliseconds, and a count taken afterwards already
+    # includes the probe's own mapping - the wait below would then look
+    # for a second mapping that never comes and time out (observed: the
+    # decoration check failed on a fast, idle box while the window was
+    # mapped and visible).
+    DECO_MAPS=$(grep -acE "View mapped=true" "$LOG")
     WAYLAND_DISPLAY=wayland-0 setsid "$DECO_RED" magenta </dev/null >/dev/null 2>&1 &
     DECO_PIDS="$DECO_PIDS $!"
-    DECO_MAPS=$(grep -acE "View mapped=true" "$LOG")
     DECO_UP=1
     for _ in $(seq 1 150); do
         if [ "$(grep -acE 'View mapped=true' "$LOG")" -ge $((DECO_MAPS + 1)) ]; then
