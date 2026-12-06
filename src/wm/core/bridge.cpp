@@ -118,12 +118,12 @@ int havel_cpp_ipc_fds(struct havel_cpp_server* server, int* out, int max) {
     return server->server->collectIpcFds(out, max);
 }
 
-void* havel_cpp_on_xdg_surface_new(struct havel_cpp_server* server, void* c_view, uint32_t workspace_id, const char* appId, const char* title) {
+void* havel_cpp_on_xdg_surface_new(struct havel_cpp_server* server, void* c_view, uint32_t workspace_id, const char* appId, const char* title, const char* cls, const char* role) {
     if (!server || !c_view) return nullptr;
     
     // C++ creates and owns the View object
     // workspace_id is passed from C so C++ owns the truth
-    auto* view = server->server->createXdgView(c_view, workspace_id, appId, title);
+    auto* view = server->server->createXdgView(c_view, workspace_id, appId, title, cls, role);
     
     // Return opaque pointer for C to store
     return static_cast<void*>(view);
@@ -151,6 +151,13 @@ void havel_cpp_on_view_app_id_changed(struct havel_cpp_server* server, void* c_v
     if (!server || !c_view || !app_id) return;
     auto* view = static_cast<havel::View*>(c_view);
     server->server->onViewAppIdChanged(view, std::string(app_id));
+}
+
+void havel_cpp_on_view_class_changed(struct havel_cpp_server* server, void* c_view, const char* cls, const char* role) {
+    if (!server || !c_view) return;
+    auto* view = static_cast<havel::View*>(c_view);
+    server->server->onViewClassChanged(view, cls ? std::string(cls) : std::string(),
+                                      role ? std::string(role) : std::string());
 }
 
 void havel_cpp_on_view_destroyed(struct havel_cpp_server* server, void* c_view) {
@@ -401,17 +408,6 @@ void havel_cpp_init_window_groups(struct havel_cpp_server* server) {
     auto& groupManager = havel::getWindowGroupManager();
 
     server->server->setWindowGroupManager(&groupManager);
-
-    // Add default window rules
-    havel::WindowRule firefoxRule;
-    firefoxRule.appId = "firefox";
-    firefoxRule.groupType = havel::GroupType::Tabbed;
-    groupManager.addWindowRule(firefoxRule);
-
-    havel::WindowRule terminalRule;
-    terminalRule.appId = "foot";
-    terminalRule.groupType = havel::GroupType::SplitH;
-    groupManager.addWindowRule(terminalRule);
 
     LOG_INFO("[Bridge] Window group manager initialized");
 }

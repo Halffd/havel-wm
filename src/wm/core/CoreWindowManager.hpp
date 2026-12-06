@@ -84,23 +84,8 @@ public:
     void toggleSticky(Window* window);
     
     // === Window Rules ===
-    struct WindowRule {
-        std::string appId;
-        std::string title;  // Can use regex in future
-        bool floating = false;
-        int x = -1, y = -1;  // -1 = center or default
-        int w = 0, h = 0;    // 0 = default
-        uint32_t workspace = UINT32_MAX;  // UINT32_MAX = current
-        bool fullscreen = false;
-        bool maximized = false;
-        bool sticky = false;
-        bool decorations = true;
-        float opacity = 1.0f;
-    };
-    
-    void addWindowRule(WindowRule rule);
-    void removeWindowRule(const std::string& appId);
-    void applyWindowRules(Window* window);
+    // The compositor has one rule store (WindowRuleManager, owned by the
+    // Server): the window manager keeps no rules of its own.
 
     // === IPC Support ===
     struct IPCWindowInfo {
@@ -143,9 +128,6 @@ private:
     // Focused window
     Window* m_focusedWindow = nullptr;
     
-    // Window rules
-    std::vector<WindowRule> m_rules;
-    
     // Callbacks
     WindowCallback m_onFocus;
     WindowCallback m_onClose;
@@ -153,7 +135,6 @@ private:
     WindowCallback m_onMove;
     
     // Internal helpers
-    void applyWindowRule(const WindowRule& rule, Window* window);
     void updateWindowList();
 };
 

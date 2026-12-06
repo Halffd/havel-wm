@@ -395,6 +395,76 @@ Toggle always-on-top.
 
 ---
 
+### window_rule
+Add or replace a window rule.
+
+A rule matches a window by app id, title, class (X11 `WM_CLASS`) or role
+(X11 `WM_WINDOW_ROLE`) and forces floating, size, position and workspace.
+Every criterion the rule carries has to match. `app_id` and `title` match
+case-insensitively as a substring, `class` and `role` match exactly.
+
+The rule is applied when a window appears, and the settings of the windows
+the rules manage are remembered per window (app id and title): a window
+that comes back starts from the settings it had, except for the values
+the rule forces.
+
+**Parameters (all optional, at least one match criterion is required):**
+- `id` (string): Rule id. Without one the rule gets an id from its
+  criteria, and a rule with the same criteria replaces the older one.
+- `app_id` (string): Match the XDG app id (substring).
+- `title` (string): Match the window title (substring).
+- `class` (string): Match the X11 window class (exact).
+- `role` (string): Match the X11 window role (exact).
+- `floating` (boolean): Force the floating state.
+- `width` / `height` (integer): Force the size, in pixels.
+- `x` / `y` (integer): Force the position, in scene coordinates.
+- `workspace` (integer): Force the workspace.
+
+**Request:**
+```json
+{"method":"window_rule","params":{"app_id":"steam","floating":true,"width":1280,"height":720,"workspace":2}}
+```
+
+**Response:**
+```json
+{"success": true, "id": "r-c542f4841f311020"}
+```
+
+---
+
+### window_rule_remove
+Remove a window rule.
+
+**Parameters:**
+- `id` (string): Rule id (see `window_rules`)
+
+**Request:**
+```json
+{"method":"window_rule_remove","params":{"id":"r-c542f4841f311020"}}
+```
+
+**Response:**
+```json
+{"success": true, "id": "r-c542f4841f311020"}
+```
+
+---
+
+### window_rules
+List the window rules.
+
+**Request:**
+```json
+{"method":"window_rules"}
+```
+
+**Response:**
+```json
+{"rules": [{"id": "r-c542f4841f311020", "app_id": "steam", "title": "", "class": "", "role": "", "floating": true, "width": 1280, "height": 720, "workspace": 2}]}
+```
+
+---
+
 ## Workspace Commands
 
 ### get_workspace

@@ -485,6 +485,7 @@ struct havel_xwayland_view {
     struct wl_listener request_configure;  // xsurface->events.request_configure
     struct wl_listener set_title;          // xsurface->events.set_title
     struct wl_listener set_class;          // xsurface->events.set_class
+    struct wl_listener set_role;           // xsurface->events.set_role
     struct wl_listener request_fullscreen; // xsurface->events.request_fullscreen
     struct wl_listener request_maximize;   // xsurface->events.request_maximize
     struct wl_listener request_activate;   // xsurface->events.request_activate
@@ -1468,7 +1469,9 @@ static void server_new_xdg_toplevel(struct wl_listener *listener, void *data) {
     }
 
     // Notify C++ layer - it creates the View object and owns all state
-    view->cpp_view = havel_cpp_on_xdg_surface_new(server->cpp_server, view, server->active_workspace, appId, title);
+    // A Wayland surface has no X11 class or role: the app id and the
+    // title carry its identity.
+    view->cpp_view = havel_cpp_on_xdg_surface_new(server->cpp_server, view, server->active_workspace, appId, title, "", "");
 
     // Create scene graph view
     view->scene_graph_view = NULL;
@@ -1524,10 +1527,28 @@ static void xwayland_handle_class(struct wl_listener *listener, void *data) {
     (void)data;
     if (!view || !view->cpp_view) return;
     const char *class_name = view->xsurface ? view->xsurface->class : NULL;
+    const char *role_name = view->xsurface ? view->xsurface->role : NULL;
     LOG_INFO("[XWayland] Class set: %s", class_name ? class_name : "(null)");
-    // The X class plays the app-id role for window rules and matching.
-    if (class_name && view->server && view->server->cpp_server) {
-        havel_cpp_on_view_app_id_changed(view->server->cpp_server, view->cpp_view, class_name);
+    // The class and the role are what the window rules match on; the
+    // class also plays the app-id role.
+    if (view->server && view->server->cpp_server) {
+        havel_cpp_on_view_class_changed(view->server->cpp_server, view->cpp_view,
+                                        class_name ? class_name : "",
+                                        role_name ? role_name : "");
+    }
+}
+
+static void xwayland_handle_role(struct wl_listener *listener, void *data) {
+    struct havel_xwayland_view *view = wl_container_of(listener, view, set_role);
+    (void)data;
+    if (!view || !view->cpp_view) return;
+    const char *class_name = view->xsurface ? view->xsurface->class : NULL;
+    const char *role_name = view->xsurface ? view->xsurface->role : NULL;
+    LOG_INFO("[XWayland] Role set: %s", role_name ? role_name : "(null)");
+    if (view->server && view->server->cpp_server) {
+        havel_cpp_on_view_class_changed(view->server->cpp_server, view->cpp_view,
+                                        class_name ? class_name : "",
+                                        role_name ? role_name : "");
     }
 }
 
@@ -1590,6 +1611,7 @@ static void xwayland_view_handle_destroy(struct wl_listener *listener, void *dat
     wl_list_remove(&view->request_configure.link);
     wl_list_remove(&view->set_title.link);
     wl_list_remove(&view->set_class.link);
+    wl_list_remove(&view->set_role.link);
     wl_list_remove(&view->request_fullscreen.link);
     wl_list_remove(&view->request_maximize.link);
     wl_list_remove(&view->request_activate.link);
@@ -1715,6 +1737,8 @@ static void server_new_xwayland_surface(struct wl_listener *listener, void *data
     wl_signal_add(&xsurface->events.set_title, &view->set_title);
     view->set_class.notify = xwayland_handle_class;
     wl_signal_add(&xsurface->events.set_class, &view->set_class);
+    view->set_role.notify = xwayland_handle_role;
+    wl_signal_add(&xsurface->events.set_role, &view->set_role);
     view->request_fullscreen.notify = xwayland_handle_request_fullscreen;
     wl_signal_add(&xsurface->events.request_fullscreen, &view->request_fullscreen);
     view->request_maximize.notify = xwayland_handle_request_maximize;
@@ -1743,9 +1767,12 @@ static void server_new_xwayland_surface(struct wl_listener *listener, void *data
     // Get window metadata from XWayland surface
     const char* appId = xsurface->class ? xsurface->class : "";
     const char* title = xsurface->title ? xsurface->title : "";
+    // The X11 class and role: the window rules match on them.
+    const char* cls = xsurface->class ? xsurface->class : "";
+    const char* role = xsurface->role ? xsurface->role : "";
 
     // Notify C++ layer - it creates the View object and owns all state
-    view->cpp_view = havel_cpp_on_xdg_surface_new(server->cpp_server, view, server->active_workspace, appId, title);
+    view->cpp_view = havel_cpp_on_xdg_surface_new(server->cpp_server, view, server->active_workspace, appId, title, cls, role);
 
     // Create scene graph view
     view->scene_graph_view = NULL;

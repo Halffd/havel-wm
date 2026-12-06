@@ -36,10 +36,7 @@ Window* CoreWindowManager::addWindow(View* view) {
     // Store in maps
     m_windows[ptr->id()] = std::move(window);
     m_viewToWindow[view] = ptr;
-    
-    // Apply window rules
-    applyWindowRules(ptr);
-    
+
     printf("[WindowManager] Added window %lu: %s - %s (workspace=%u, floating=%s)\n",
            ptr->id(), ptr->appId().c_str(), ptr->title().c_str(),
            ptr->workspace(), ptr->isFloating() ? "yes" : "no");
@@ -437,78 +434,6 @@ void CoreWindowManager::setSticky(Window* window, bool sticky) {
 void CoreWindowManager::toggleSticky(Window* window) {
     if (!window) return;
     setSticky(window, !window->isSticky());
-}
-
-// ============================================================================
-// Window Rules
-// ============================================================================
-
-void CoreWindowManager::addWindowRule(WindowRule rule) {
-    m_rules.push_back(std::move(rule));
-    printf("[WindowManager] Added window rule for: %s\n", rule.appId.c_str());
-}
-
-void CoreWindowManager::removeWindowRule(const std::string& appId) {
-    m_rules.erase(
-        std::remove_if(m_rules.begin(), m_rules.end(),
-            [&appId](const WindowRule& r) { return r.appId == appId; }),
-        m_rules.end());
-}
-
-void CoreWindowManager::applyWindowRules(Window* window) {
-    if (!window) return;
-    
-    const std::string& appId = window->appId();
-    const std::string& title = window->title();
-    
-    for (const auto& rule : m_rules) {
-        bool match = false;
-        
-        if (!rule.appId.empty() && appId.find(rule.appId) != std::string::npos) {
-            match = true;
-        }
-        if (!rule.title.empty() && title.find(rule.title) != std::string::npos) {
-            match = true;
-        }
-        
-        if (match) {
-            applyWindowRule(rule, window);
-        }
-    }
-}
-
-void CoreWindowManager::applyWindowRule(const WindowRule& rule, Window* window) {
-    printf("[WindowManager] Applying rule to %lu: %s\n", 
-           window->id(), window->title().c_str());
-    
-    if (rule.floating) {
-        window->setFloating(true);
-    }
-    
-    if (rule.w > 0 && rule.h > 0) {
-        int x = (rule.x >= 0) ? rule.x : window->geometry().x;
-        int y = (rule.y >= 0) ? rule.y : window->geometry().y;
-        window->setGeometry(x, y, rule.w, rule.h);
-    }
-    
-    if (rule.workspace != UINT32_MAX) {
-        window->setWorkspace(rule.workspace);
-    }
-    
-    if (rule.fullscreen) {
-        window->setFullscreen(true);
-    }
-    
-    if (rule.maximized) {
-        window->setMaximized(true);
-    }
-    
-    if (rule.sticky) {
-        window->setSticky(true);
-    }
-    
-    window->setDecorations(rule.decorations);
-    window->setOpacity(rule.opacity);
 }
 
 // ============================================================================

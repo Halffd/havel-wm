@@ -48,13 +48,16 @@ void havel_cpp_server_init_text_input(struct havel_cpp_server* server, struct wl
 
 // View lifecycle events (called from C bridge)
 // Returns opaque View pointer for C to store
-void* havel_cpp_on_xdg_surface_new(struct havel_cpp_server* server, void* c_view, uint32_t workspace_id, const char* appId, const char* title);
+void* havel_cpp_on_xdg_surface_new(struct havel_cpp_server* server, void* c_view, uint32_t workspace_id, const char* appId, const char* title, const char* cls, const char* role);
 void havel_cpp_on_view_mapped(struct havel_cpp_server* server, void* c_view);
 void havel_cpp_on_view_unmapped(struct havel_cpp_server* server, void* c_view);
 // XDG title change: propagates the new toplevel title into the C++ layer
 // (View + core Window) and re-broadcasts to IPC subscribers.
 void havel_cpp_on_view_title_changed(struct havel_cpp_server* server, void* c_view, const char* title);
 void havel_cpp_on_view_app_id_changed(struct havel_cpp_server* server, void* c_view, const char* app_id);
+// X11 class (WM_CLASS) and role (WM_WINDOW_ROLE) change: the window rules
+// match on them.
+void havel_cpp_on_view_class_changed(struct havel_cpp_server* server, void* c_view, const char* cls, const char* role);
 void havel_cpp_on_view_destroyed(struct havel_cpp_server* server, void* c_view);
 
 // Input events - returns true if consumed by compositor
@@ -214,6 +217,8 @@ void* havel_wlr_create_view_deco_tree(void* c_view);
 // The hit test runs over the scene graph: a title bar that another window
 // covers does not match.
 void* havel_wlr_view_at_decoration(double lx, double ly);
+// The view under the point (client content included), or NULL.
+void* havel_wlr_window_at(double lx, double ly);
 void havel_wlr_close_view(void* c_view);
 void havel_wlr_set_view_fullscreen(void* c_view, bool fullscreen);
 void havel_wlr_minimize_view(void* c_view);

@@ -20,6 +20,10 @@
 // "follow" the probe keeps its own size: the switcher thumbnail check
 // needs a small window that does not cover the desktop.
 //
+// Named arguments: "--app-id=<id>" and "--title=<title>" set the identity
+// the compositor sees. The window-rules probe needs a window of its own
+// app id and title (the rules match on them).
+//
 // Build (see the harness): wayland-scanner generates the xdg-shell
 // protocol from wayland-protocols, then
 //   cc -o wlred wlred.c xdg-shell-protocol.c -lwayland-client
@@ -133,11 +137,17 @@ static int commit_size(int w, int h) {
 
 int main(int argc, char **argv) {
     const int W = 320, H = 200;
+    const char *app_id = "wlred";
+    const char *title = "wlred-thumb-test";
     for (int i = 1; i < argc; i++) {
         if (strcmp(argv[i], "magenta") == 0) {
             color = 0x00FF00FFu;
         } else if (strcmp(argv[i], "follow") == 0) {
             follow_size = 1;
+        } else if (strncmp(argv[i], "--app-id=", 9) == 0) {
+            app_id = argv[i] + 9;
+        } else if (strncmp(argv[i], "--title=", 8) == 0) {
+            title = argv[i] + 8;
         }
     }
     struct wl_display *dpy = wl_display_connect(NULL);
@@ -158,8 +168,8 @@ int main(int argc, char **argv) {
     xdg_surface_add_listener(xs, &xs_listener, NULL);
     struct xdg_toplevel *tl = xdg_surface_get_toplevel(xs);
     xdg_toplevel_add_listener(tl, &tl_listener, NULL);
-    xdg_toplevel_set_title(tl, "wlred-thumb-test");
-    xdg_toplevel_set_app_id(tl, "wlred");
+    xdg_toplevel_set_title(tl, title);
+    xdg_toplevel_set_app_id(tl, app_id);
 
     // Correct xdg-shell handshake: the FIRST commit must carry no
     // buffer (it triggers the compositor's configure), then ack it and

@@ -205,6 +205,8 @@ set(WM_CORE_SOURCES
     src/wm/core/Window.hpp
     src/wm/core/CoreWindowManager.cpp
     src/wm/core/CoreWindowManager.hpp
+    src/wm/core/WindowRuleManager.cpp
+    src/wm/core/WindowRuleManager.hpp
     src/wm/scene/SceneGraph.hpp
     src/wm/scene/SceneGraph.cpp
     src/wm/scene/SceneGraphOps.cpp
@@ -320,6 +322,19 @@ if(RSVG_FOUND)
     target_include_directories(test-app-icons SYSTEM PRIVATE ${RSVG_INCLUDE_DIRS})
     target_link_libraries(test-app-icons PRIVATE ${RSVG_LIBRARIES})
 endif()
+
+# Window rules test: matching a window by app id, title, class and role,
+# the forced settings and the remembered per-window settings.
+add_executable(test-window-rules
+    tests/test_window_rules.cpp
+    src/wm/core/WindowRuleManager.cpp
+    src/wm/core/View.cpp
+)
+target_include_directories(test-window-rules PRIVATE
+    ${CMAKE_CURRENT_SOURCE_DIR}/src
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/wm
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/wm/include
+)
 
 # Shell/panel sources (Phase 1 - window manager integration)
 set(SHELL_SOURCES

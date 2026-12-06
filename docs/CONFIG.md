@@ -46,6 +46,7 @@ default_layout("master_stack")    // "master" or a custom-layouts name
 // ---- windows ----
 floating_rule("foot")             // app-id spawns floating
 floating_rule("pavucontrol")
+window_rule({ app_id: "steam", floating: true })   // full rule, see below
 
 // ---- monitors ----
 monitor_rule("HEADLESS-1", 0, 720)   // name, x, y — applied live to
@@ -81,6 +82,9 @@ Modifier prefixes accepted by `keybind` (mirrors havel-lang hotkey syntax):
 | `workspace_count(n)` | 1–10; shrink rehomes windows off removed workspaces |
 | `default_layout(name)` | `master` or custom-layouts name (`master-stack`, `horizontal`, `vertical`, `grid`, `monocle`) |
 | `floating_rule(app_id)` | windows with this XDG app-id spawn floating |
+| `window_rule({...})` | match a window by app id/title/class/role and force floating, size, position, workspace |
+| `window_rule_remove(id)` | drop a window rule |
+| `window_rules()` | the stored window rules |
 | `monitor_rule(name, x, y)` | pin an output at a layout position; live-applied |
 | `keybind(spec, fn)` | register a hotkey; re-registration refuses duplicates (reload drops script bindings first) |
 | `plugin_config(plugin, key, value)` | live plugin setting, same namespace as plugins.json |
@@ -150,6 +154,51 @@ Havel host functions: `move_to_workspace`, `set_window_opacity`
 (plus `set_window_always_on_top`, `set_window_fullscreen`) — drive them
 via `havel_run` snippets from the shell or bind them through
 `plugin_command`.
+
+### Window rules
+
+A window rule matches a window and forces its settings: floating, size,
+position and workspace. The rules are applied when the window appears, so
+a game, a dialog or a utility window lands where it should.
+
+```havel
+// a game: always floating, full size on workspace 2
+window_rule({ app_id: "steam", floating: true, width: 1280, height: 720, workspace: 2 })
+
+// a dialog: a fixed size, centered by the compositor's placement
+window_rule({ title: "Preferences", width: 800, height: 600 })
+
+// an X11 utility window, matched by its WM_CLASS and WM_WINDOW_ROLE
+window_rule({ wm_class: "Utility", wm_role: "dialog", floating: true })
+```
+
+| Field | Meaning |
+|---|---|
+| `id` | rule id; without one the rule gets an id from its criteria |
+| `app_id` | match the XDG app id (substring, case-insensitive) |
+| `title` | match the window title (substring, case-insensitive) |
+| `wm_class` | match the X11 `WM_CLASS` (exact) |
+| `wm_role` | match the X11 `WM_WINDOW_ROLE` (exact) |
+| `floating` | force the floating state |
+| `width`, `height` | force the size, in pixels |
+| `x`, `y` | force the position, in scene coordinates |
+| `workspace` | force the workspace |
+
+Every criterion a rule carries has to match. A rule needs at least one
+criterion — a rule without one would match every window and is rejected.
+A rule without an `id` is identified by its criteria: adding it again
+replaces it, so re-running `config.hv` does not stack copies of a rule.
+
+`window_rule` returns the id of the stored rule (`nil` when the rule was
+rejected). `window_rule_remove(id)` drops a rule, `window_rules()` lists
+them. The same rules are reachable over IPC (`window_rule`,
+`window_rule_remove`, `window_rules` — see `IPC_API.md`).
+
+The settings of the windows the rules manage are remembered per window
+(app id and title): a window that comes back starts from the settings it
+had — except for the values a rule forces. So a rule that only floats a
+window still lets the user move and resize it, and the next window of
+that app comes back where it was left.
 
 ### Settings read/write from scripts
 

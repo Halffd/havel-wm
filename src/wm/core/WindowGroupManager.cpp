@@ -36,7 +36,6 @@ bool WindowGroupManager::initialize() {
 
 void WindowGroupManager::shutdown() {
     m_groups.clear();
-    m_rules.clear();
     m_windowStates.clear();
     m_focusedWindow = nullptr;
     LOG_INFO("[WindowGroupManager] Shutdown complete");
@@ -272,84 +271,6 @@ WindowGroup* WindowGroupManager::getWindowGroup(View* view) {
     }
 
     return nullptr;
-}
-
-void WindowGroupManager::addWindowRule(const WindowRule& rule) {
-    m_rules.push_back(rule);
-    LOG_INFO("[WindowGroupManager] Added window rule for: %s", rule.appId.c_str());
-}
-
-void WindowGroupManager::removeWindowRule(const std::string& appId) {
-    m_rules.erase(
-        std::remove_if(m_rules.begin(), m_rules.end(),
-            [&appId](const WindowRule& r) {
-                return r.appId == appId;
-            }),
-        m_rules.end());
-
-    LOG_INFO("[WindowGroupManager] Removed window rule for: %s", appId.c_str());
-}
-
-void WindowGroupManager::clearWindowRules() {
-    m_rules.clear();
-    LOG_INFO("[WindowGroupManager] Cleared all window rules");
-}
-
-void WindowGroupManager::applyWindowRules(View* view) {
-    if (!view) return;
-
-    const std::string& appId = view->appId();
-    const std::string& title = view->title();
-
-    for (const auto& rule : m_rules) {
-        bool match = false;
-
-        // Match by app ID
-        if (!rule.appId.empty() && appId.find(rule.appId) != std::string::npos) {
-            match = true;
-        }
-
-        // Match by title
-        if (!rule.title.empty() && title.find(rule.title) != std::string::npos) {
-            match = true;
-        }
-
-        if (match) {
-            LOG_INFO("[WindowGroupManager] Applied rule to: %s - %s", appId.c_str(), title.c_str());
-
-            // Apply geometry
-            if (rule.geometry.w > 0 && rule.geometry.h > 0) {
-                view->setGeom(rule.geometry.x, rule.geometry.y, rule.geometry.w, rule.geometry.h);
-            }
-
-            // Apply floating
-            if (rule.floating) {
-                view->setFloating(true);
-            }
-
-            // Apply fullscreen
-            if (rule.fullscreen) {
-                // Handled by Server
-            }
-
-            // Apply always on top
-            if (rule.alwaysOnTop) {
-                toggleAlwaysOnTop(view);
-            }
-
-            // Apply sticky
-            if (rule.sticky) {
-                toggleSticky(view);
-            }
-
-            // Apply group type
-            if (rule.groupType != GroupType::None) {
-                // Create or add to group
-                WindowGroup* group = createGroup(rule.groupType);
-                addWindowToGroup(view, group->id);
-            }
-        }
-    }
 }
 
 void WindowGroupManager::minimizeWindow(View* view) {

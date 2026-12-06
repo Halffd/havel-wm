@@ -64,6 +64,14 @@ public:
     const std::string& title() const { return m_title; }
     void setTitle(const std::string& t) { m_title = t; }
 
+    // X11 window class (WM_CLASS) and role (WM_WINDOW_ROLE). Wayland
+    // surfaces have neither: their app id and title carry the identity.
+    const std::string& className() const { return m_class; }
+    void setClassName(const std::string& c) { m_class = c; }
+
+    const std::string& role() const { return m_role; }
+    void setRole(const std::string& r) { m_role = r; }
+
 private:
     uint32_t m_workspaceId = 0;
     Rect m_geom;
@@ -86,6 +94,8 @@ private:
     uint64_t m_windowId = 0;
     std::string m_appId;
     std::string m_title;
+    std::string m_class;
+    std::string m_role;
 };
 
 } // namespace havel

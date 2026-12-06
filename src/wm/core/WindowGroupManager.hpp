@@ -45,31 +45,15 @@ struct WindowGroup {
 };
 
 /**
- * Window rules for automatic grouping
- */
-struct WindowRule {
-    std::string appId;
-    std::string title;
-    std::string workspace;
-    GroupType groupType = GroupType::None;
-    bool floating = false;
-    bool fullscreen = false;
-    bool alwaysOnTop = false;
-    bool sticky = false;  // All workspaces
-    Rect geometry;
-    bool opacitySet = false;
-    float opacity = 1.0f;
-};
-
-/**
  * Window Group Manager - Complete window grouping
- * 
+ *
  * Features:
  * - Window grouping (tabbed, stacked, split)
- * - Window rules (auto-grouping, positioning)
  * - Window decorations
  * - Window focus management
  * - Window operations (move, resize, minimize, maximize)
+ *
+ * Window rules live in one place: the compositor's WindowRuleManager.
  */
 class WindowGroupManager {
 public:
@@ -100,15 +84,6 @@ public:
     WindowGroup* getGroup(uint64_t groupId);
     WindowGroup* getWindowGroup(View* view);
     const std::vector<std::unique_ptr<WindowGroup>>& getAllGroups() const { return m_groups; }
-    
-    // Window rules
-    void addWindowRule(const WindowRule& rule);
-    void removeWindowRule(const std::string& appId);
-    void clearWindowRules();
-    const std::vector<WindowRule>& getWindowRules() const { return m_rules; }
-    
-    // Apply rules to window
-    void applyWindowRules(View* view);
     
     // Window operations
     void minimizeWindow(View* view);
@@ -160,7 +135,6 @@ private:
     
     std::unordered_map<View*, WindowState> m_windowStates;
     std::vector<std::unique_ptr<WindowGroup>> m_groups;
-    std::vector<WindowRule> m_rules;
     
     View* m_focusedWindow = nullptr;
     uint64_t m_nextGroupId = 1;
