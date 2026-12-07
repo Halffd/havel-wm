@@ -1,6 +1,7 @@
 # Scripting gaps — Havel host functions still missing
 
-Derived from the CONFIG.md verification pass. **2026-12-05: batches 1+2
+Derived from the CONFIG.md verification pass. **2026-12-05: batches 1+2 landed; 2026-12-07: batch 3
+(window_at, window_geometry, begin_drag, close_notification)
 landed** — window ops by id (`move_to_workspace`, `set_window_opacity`,
 `set_window_fullscreen`, `set_window_always_on_top`), input injection
 (`warp_cursor`, `click_pointer`, `scroll_pointer`, `pointer_position`),
@@ -40,10 +41,14 @@ too.
       (model flag flips). Note: it is model-level only today — the flag
       survives, but no re-raise keeps the window above newly mapped
       windows; that keep-on-top behavior is **new** work when scripted.
-- [ ] `window_at(x, y)` → id — **native**: `wlr_scene_node_at` hit test
+- [x] `window_at(x, y)` → id — **native**: `wlr_scene_node_at` hit test
       already used for click-to-focus (`seat_surface_at`); returns the
       view, so the id is one lookup away.
-- [ ] `window_geometry(id)` → {x, y, w, h} — **native**:
+- [x] `window_geometry(id)` → {x, y, w, h} — **native** (also fixed
+      windowGeometryById to read getViewScreenGeometry: it used
+      getViewGeometry, the MODEL rect, which never hears about
+      compositor-side moves — a script drag moved the node to (850,560)
+      while the read stayed at (300,200); observed live):
       `havel_wlr_get_view_geometry` (already the source for
       get_window).
 - [x] `move_window_relative(id, dx, dy)` — **native**: geometry read +
@@ -61,7 +66,7 @@ too.
       parser).
 - [x] `pointer_position()` → {x, y} — **native**:
       `havel_wlr_get_pointer` / `Server::cursorX/Y`.
-- [ ] `begin_drag(id, mode)` — **native**:
+- [x] `begin_drag(id, mode)` — **native**:
       `havel_wlr_begin_view_drag` (compositor-driven move/resize used
       by decorations).
 - [x] `scroll_pointer(direction, amount)` — **native**:
@@ -120,7 +125,7 @@ too.
 - [x] `unlock_screen()` — **native**: IPC twin exists; lock_screen has
       a host fn but unlock does not (a locked script session cannot
       unlock itself).
-- [ ] `close_notification(id)` — **native**: IPC twin exists.
+- [x] `close_notification(id)` — **native**: IPC twin exists.
 - [x] `set_idle_lock(seconds)` — **native**: IPC twin exists.
 - [ ] `notification_count()` / live notification list — **new**: the
       NotificationsPlugin tracks toasts internally; no query exists.

@@ -395,6 +395,7 @@ public:
     std::string ipcGetPlugins();
     std::string ipcNotify(const std::string& args);
     std::string ipcCloseNotification(const std::string& args);
+    void closeNotification(uint32_t id);
     std::string ipcGetConfig();
     std::string ipcGetWindow(const std::string& args);
     std::string ipcGetWindowsByApp(const std::string& args);
@@ -411,6 +412,10 @@ public:
     bool setWindowFullscreenById(uint64_t id, bool fullscreen);
     bool setWindowAlwaysOnTopById(uint64_t id, bool onTop);
     bool moveWindowToWorkspaceById(uint64_t id, uint32_t workspace);
+    // window_at / geometry / drag for the Havel host fns.
+    int64_t windowIdAt(double x, double y);
+    bool windowGeometryById(uint64_t id, int* x, int* y, int* w, int* h);
+    bool beginDragById(uint64_t id, int mode);
     std::string ipcWorkspaceStep(int direction);
     std::string ipcMoveToWorkspace(const std::string& args);
     std::string ipcGetVersion();

@@ -3594,6 +3594,12 @@ std::string Server::ipcNotify(const std::string& args) {
     return m_ipcServer->jsonToString(result);
 }
 
+void Server::closeNotification(uint32_t id) {
+    if (m_notificationDaemon && m_notificationDaemon->isRunning()) {
+        m_notificationDaemon->closeDbusNotification(id);
+    }
+}
+
 std::string Server::ipcCloseNotification(const std::string& args) {
     int id = m_ipcServer->extractJsonInt(args, "id", -1);
     if (id < 0) {
@@ -3602,7 +3608,7 @@ std::string Server::ipcCloseNotification(const std::string& args) {
     if (!m_notificationDaemon || !m_notificationDaemon->isRunning()) {
         return m_ipcServer->createErrorResponse(-5, "Notification daemon not running");
     }
-    m_notificationDaemon->closeDbusNotification(static_cast<uint32_t>(id));
+    closeNotification(static_cast<uint32_t>(id));
     return m_ipcServer->createSuccessResponse("Notification closed");
 }
 
@@ -3750,6 +3756,39 @@ bool Server::setWindowOpacityById(uint64_t id, float opacity) {
     if (View* view = window->view()) {
         setViewOpacity(view, opacity);
     }
+    return true;
+}
+
+int64_t Server::windowIdAt(double x, double y) {
+    // The bridge hit-tests the scene graph and returns the opaque C++
+    // view handle; the model maps it back to the window id.
+    void* cpp_view = havel_wlr_window_at(x, y);
+    if (!cpp_view) return -1;
+    Window* window = m_coreWindowManager.getWindow(static_cast<View*>(cpp_view));
+    return window ? (int64_t)window->id() : -1;
+}
+
+bool Server::windowGeometryById(uint64_t id, int* x, int* y, int* w, int* h) {
+    Window* window = m_coreWindowManager.getWindow(id);
+    if (!window) return false;
+    View* view = window->view();
+    if (!view) return false;
+    // getViewScreenGeometry (native node + committed buffer), NOT
+    // getViewGeometry: the latter returns the MODEL rect, which never
+    // hears about compositor-side moves — a script-driven drag moved the
+    // node to (850,560) while window_geometry kept reporting (300,200)
+    // (observed live).
+    Rect g = getViewScreenGeometry(view);
+    *x = g.x; *y = g.y; *w = g.w; *h = g.h;
+    return true;
+}
+
+bool Server::beginDragById(uint64_t id, int mode) {
+    Window* window = m_coreWindowManager.getWindow(id);
+    if (!window) return false;
+    View* view = window->view();
+    if (!view) return false;
+    beginViewDrag(view, mode);
     return true;
 }
 

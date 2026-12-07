@@ -237,6 +237,56 @@ static int hf_move_to_workspace(HavelState* H, void*) {
     return HAVEL_OK;
 }
 
+// window_at(x, y) -> the window id under the point, or -1.
+static int hf_window_at(HavelState* H, void*) {
+    auto* ctx = (HavelCompositorCtx*)havel_getuserdata(H);
+    double x = havel_tonumber(H, 0);
+    double y = havel_gettop(H) >= 2 ? havel_tonumber(H, 1) : 0;
+    int64_t id = ctx && ctx->server
+        ? ctx->server->windowIdAt(x, y) : -1;
+    havel_pushinteger(H, id);
+    return HAVEL_OK;
+}
+
+// window_geometry(id) -> {x, y, width, height} or nil.
+static int hf_window_geometry(HavelState* H, void*) {
+    auto* ctx = (HavelCompositorCtx*)havel_getuserdata(H);
+    int64_t id = arg_int(H, 0);
+    int x = 0, y = 0, w = 0, h = 0;
+    if (ctx && ctx->server && id >= 0 &&
+        ctx->server->windowGeometryById((uint64_t)id, &x, &y, &w, &h)) {
+        havel_pushobject(H);
+        havel_pushinteger(H, x);  havel_setfield(H, -2, "x");
+        havel_pushinteger(H, y);  havel_setfield(H, -2, "y");
+        havel_pushinteger(H, w);  havel_setfield(H, -2, "width");
+        havel_pushinteger(H, h);  havel_setfield(H, -2, "height");
+        return HAVEL_OK;
+    }
+    havel_pushnil(H);
+    return HAVEL_OK;
+}
+
+// begin_drag(id, "move"|"resize"): the compositor-driven grab the
+// decoration titlebar uses, script-triggered.
+static int hf_begin_drag(HavelState* H, void*) {
+    auto* ctx = (HavelCompositorCtx*)havel_getuserdata(H);
+    int64_t id = arg_int(H, 0);
+    int mode = 0;  // 0 = move
+    if (havel_gettop(H) >= 2 && havel_type(H, 1) == HAVEL_TSTRING) {
+        const char* s = arg_str(H, 1);
+        mode = (s && std::string(s) == "resize") ? 1 : 0;
+    } else if (havel_gettop(H) >= 2) {
+        mode = (int)arg_int(H, 1);
+    }
+    if (ctx && ctx->server && id >= 0) {
+        bool ok = ctx->server->beginDragById((uint64_t)id, mode);
+        havel_pushboolean(H, ok ? 1 : 0);
+        return HAVEL_OK;
+    }
+    havel_pushboolean(H, 0);
+    return HAVEL_OK;
+}
+
 static int hf_set_gamma(HavelState* H, void*) {
     auto* ctx = (HavelCompositorCtx*)havel_getuserdata(H);
     double g = arg_num(H, 0);
@@ -487,6 +537,16 @@ static int hf_get_stats(HavelState* H, void*) {
         havel_pushinteger(H, (int64_t)s->workspaceCount());
         havel_setfield(H, -2, "workspace_count");
     }
+    return HAVEL_OK;
+}
+
+static int hf_close_notification(HavelState* H, void*) {
+    auto* ctx = (HavelCompositorCtx*)havel_getuserdata(H);
+    int64_t id = arg_int(H, 0);
+    if (ctx && ctx->server && id >= 0) {
+        ctx->server->closeNotification((uint32_t)id);
+    }
+    havel_pushnil(H);
     return HAVEL_OK;
 }
 
@@ -1266,6 +1326,8 @@ void HavelHost::registerHostFunctions() {
     havel_pop(m_H, 1);
     havel_pushcfunction_with_ctx(m_H, hf_close_window, nullptr, "close_window");
     havel_pop(m_H, 1);
+    havel_pushcfunction_with_ctx(m_H, hf_close_notification, nullptr, "close_notification");
+    havel_pop(m_H, 1);
     havel_pushcfunction_with_ctx(m_H, hf_minimize, nullptr, "minimize");
     havel_pop(m_H, 1);
     havel_pushcfunction_with_ctx(m_H, hf_maximize, nullptr, "maximize");
@@ -1285,6 +1347,12 @@ void HavelHost::registerHostFunctions() {
     havel_pushcfunction_with_ctx(m_H, hf_set_window_always_on_top, nullptr, "set_window_always_on_top");
     havel_pop(m_H, 1);
     havel_pushcfunction_with_ctx(m_H, hf_move_to_workspace, nullptr, "move_to_workspace");
+    havel_pop(m_H, 1);
+    havel_pushcfunction_with_ctx(m_H, hf_window_at, nullptr, "window_at");
+    havel_pop(m_H, 1);
+    havel_pushcfunction_with_ctx(m_H, hf_window_geometry, nullptr, "window_geometry");
+    havel_pop(m_H, 1);
+    havel_pushcfunction_with_ctx(m_H, hf_begin_drag, nullptr, "begin_drag");
     havel_pop(m_H, 1);
     havel_pushcfunction_with_ctx(m_H, hf_set_gamma, nullptr, "set_gamma");
     havel_pop(m_H, 1);

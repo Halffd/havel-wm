@@ -151,6 +151,10 @@ the real surface: minimize hides the scene node, restore re-enables and
 raises it, maximize resizes to the output's work area — all verified via
 `get_window` queries and framebuffer captures.
 
+Script-side queries (`window_at`, `window_geometry`) read the compositor's
+real on-screen geometry, so a `begin_drag` + `warp_cursor` sequence or any
+native move shows up immediately in the values scripts see.
+
 Workspace-only and opacity controls exist on the IPC surface but not as
 Havel host functions: `move_to_workspace`, `set_window_opacity`
 (plus `set_window_always_on_top`, `set_window_fullscreen`) — drive them

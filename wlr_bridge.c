@@ -689,6 +689,7 @@ void* havel_wlr_view_at_decoration(double lx, double ly) {
     struct havel_wlr_server *server = g_running_server;
     if (!server) return NULL;
 
+
     double sx = 0.0, sy = 0.0;
     struct wlr_scene_node *node =
         wlr_scene_node_at(&server->scene->tree.node, lx, ly, &sx, &sy);
@@ -701,6 +702,37 @@ void* havel_wlr_view_at_decoration(double lx, double ly) {
                 return deco->view;
             }
         }
+    }
+    return NULL;
+}
+
+// The view under the point, client content included (not just the
+// decoration). Same scene hit test; the top-most buffer node is a scene
+// surface whose wlr_surface carries the view backpointer the map path
+// stored (xdg_surface->data / xsurface->data). Returns the opaque C++
+// view handle (Window::nativeHandle() side), or NULL.
+void* havel_wlr_window_at(double lx, double ly) {
+    struct havel_wlr_server *server = g_running_server;
+    if (!server) return NULL;
+
+    double sx = 0.0, sy = 0.0;
+    struct wlr_scene_node *node =
+        wlr_scene_node_at(&server->scene->tree.node, lx, ly, &sx, &sy);
+    if (!node || node->type != WLR_SCENE_NODE_BUFFER) return NULL;
+
+    struct wlr_scene_buffer *buf = wlr_scene_buffer_from_node(node);
+    struct wlr_scene_surface *ss = wlr_scene_surface_try_from_buffer(buf);
+    if (!ss || !ss->surface) return NULL;
+
+    struct wlr_xdg_surface *xdg = wlr_xdg_surface_try_from_wlr_surface(ss->surface);
+    if (xdg && xdg->data) {
+        struct havel_xdg_view *xdg_view = (struct havel_xdg_view*)xdg->data;
+        return xdg_view->cpp_view;
+    }
+    struct wlr_xwayland_surface *xs = wlr_xwayland_surface_try_from_wlr_surface(ss->surface);
+    if (xs && xs->data) {
+        struct havel_xwayland_view *xwl = (struct havel_xwayland_view*)xs->data;
+        return xwl->cpp_view;
     }
     return NULL;
 }
@@ -3193,6 +3225,39 @@ static void process_cursor_motion(struct havel_wlr_server *server, uint32_t time
         wlr_seat_pointer_clear_focus(server->seat);
         return;
     }
+
+    // Interactive move/resize: the grab update lives HERE, in the shared
+    // motion path. It used to sit only in server_cursor_motion, so a
+    // script-driven drag (begin_drag + warp_cursor) never moved the
+    // window - warps ran process_cursor_motion and skipped the grab.
+    if (server->grab.mode != INTERACTIVE_NONE && server->grab.view) {
+        if (server->grab.mode == INTERACTIVE_MOVE) {
+            // Move: update view position based on cursor delta
+            double dx = server->cursor->x - server->grab.start_x;
+            double dy = server->cursor->y - server->grab.start_y;
+            int new_x = server->grab.view_start_x + (int)dx;
+            int new_y = server->grab.view_start_y + (int)dy;
+            LOG_DEBUG("[Grab] move: cursor=(%.0f,%.0f) dx=%.0f dy=%.0f new=(%d,%d)",
+                      server->cursor->x, server->cursor->y, dx, dy, new_x, new_y);
+            wlr_scene_node_set_position(&server->grab.view->scene_tree->node, new_x, new_y);
+        } else if (server->grab.mode == INTERACTIVE_RESIZE) {
+            // Resize: update view size based on cursor delta
+            double dx = server->cursor->x - server->grab.start_x;
+            double dy = server->cursor->y - server->grab.start_y;
+            int new_w = server->grab.view_start_w + (int)dx;
+            int new_h = server->grab.view_start_h + (int)dy;
+            // Minimum size constraints
+            if (new_w < 100) new_w = 100;
+            if (new_h < 60) new_h = 60;
+            // Note: wlr_scene doesn't have direct resize, need to update xdg toplevel
+            if (server->grab.view->xdg_surface && server->grab.view->xdg_surface->toplevel) {
+                wlr_xdg_toplevel_set_size(server->grab.view->xdg_surface->toplevel, new_w, new_h);
+            }
+        }
+        havel_cpp_on_pointer_motion(server->cpp_server, server->cursor->x, server->cursor->y);
+        return;
+    }
+
     double sx = 0.0, sy = 0.0;
     struct wlr_surface *surface = seat_surface_at(server, server->cursor->x, server->cursor->y, &sx, &sy);
 
@@ -3216,39 +3281,10 @@ static void server_cursor_motion(struct wl_listener *listener, void *data) {
     havel_cpp_process_desktop_motion(server->cpp_server,
                                       (int)server->cursor->x, (int)server->cursor->y);
 
-    // Handle interactive move/resize
-    if (server->grab.mode != INTERACTIVE_NONE && server->grab.view) {
-        if (server->grab.mode == INTERACTIVE_MOVE) {
-            // Move: update view position based on cursor delta
-            double dx = server->cursor->x - server->grab.start_x;
-            double dy = server->cursor->y - server->grab.start_y;
-            int new_x = server->grab.view_start_x + (int)dx;
-            int new_y = server->grab.view_start_y + (int)dy;
-            wlr_scene_node_set_position(&server->grab.view->scene_tree->node, new_x, new_y);
-        } else if (server->grab.mode == INTERACTIVE_RESIZE) {
-            // Resize: update view size based on cursor delta
-            double dx = server->cursor->x - server->grab.start_x;
-            double dy = server->cursor->y - server->grab.start_y;
-            int new_w = server->grab.view_start_w + (int)dx;
-            int new_h = server->grab.view_start_h + (int)dy;
-            // Minimum size constraints
-            if (new_w < 100) new_w = 100;
-            if (new_h < 60) new_h = 60;
-            wlr_scene_node_set_position(&server->grab.view->scene_tree->node, 
-                                        server->grab.view->scene_tree->node.x,
-                                        server->grab.view->scene_tree->node.y);
-            // Note: wlr_scene doesn't have direct resize, need to update xdg toplevel
-            if (server->grab.view->xdg_surface && server->grab.view->xdg_surface->toplevel) {
-                wlr_xdg_toplevel_set_size(server->grab.view->xdg_surface->toplevel, new_w, new_h);
-            }
-        }
-        havel_cpp_on_pointer_motion(server->cpp_server, server->cursor->x, server->cursor->y);
-        return;
-    }
-    
-    // Normal cursor motion - notify for decoration hover
-    havel_cpp_on_pointer_decoration_motion(server->cpp_server, 
-                                           (int)server->cursor->x, 
+    // Grab handling now lives in process_cursor_motion (shared with
+    // warp_pointer so script-driven drags work).
+    havel_cpp_on_pointer_decoration_motion(server->cpp_server,
+                                           (int)server->cursor->x,
                                            (int)server->cursor->y);
     havel_cpp_on_pointer_motion(server->cpp_server, server->cursor->x, server->cursor->y);
     process_cursor_motion(server, event->time_msec);
@@ -4707,8 +4743,10 @@ void havel_wlr_set_view_opacity(void* c_view, float alpha) {
 // or edge resize initiated by the decoration plugin's click handling).
 // mode: 0 = move, 1 = resize. Uses the same grab state as Meta+click.
 void havel_wlr_begin_view_drag(void* c_view, int mode) {
+    LOG_DEBUG("[Cursor] begin_view_drag entry: c_view=%p mode=%d", c_view, mode);
     if (!c_view || !g_running_server) return;
     enum havel_view_kind kind = *(enum havel_view_kind*)c_view;
+    LOG_DEBUG("[Cursor] begin_view_drag kind=0x%X", (unsigned)kind);
     struct wlr_scene_tree *tree = NULL;
     if (kind == HAVEL_VIEW_XDG) {
         tree = ((struct havel_xdg_view*)c_view)->scene_tree;
@@ -5108,7 +5146,11 @@ bool havel_wlr_warp_pointer(struct havel_wlr_server *server, double x, double y)
                                            (int)server->cursor->y);
     havel_cpp_on_pointer_motion(server->cpp_server, server->cursor->x, server->cursor->y);
     process_cursor_motion(server, get_monotonic_time_ms());
-    LOG_DEBUG("[Inject] Pointer warped to (%.0f,%.0f)", server->cursor->x, server->cursor->y);
+    LOG_DEBUG("[Inject] Pointer warped to (%.0f,%.0f) grab: mode=%d view=%p start=(%.0f,%.0f) view_start=(%d,%d)",
+              server->cursor->x, server->cursor->y,
+              (int)server->grab.mode, server->grab.view,
+              server->grab.start_x, server->grab.start_y,
+              server->grab.view_start_x, server->grab.view_start_y);
     return true;
 }
 
