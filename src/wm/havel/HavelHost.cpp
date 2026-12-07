@@ -43,6 +43,17 @@ static const char* arg_str(HavelState* H, int idx) {
     return havel_tostring(H, idx);
 }
 
+// True when the value on the stack is a number.
+//
+// havel_isnumber() cannot be used for this: it compares the type against
+// the aggregate type HAVEL_TNUMBER, but havel_type() reports integers as
+// HAVEL_TINT and doubles as HAVEL_TFLOAT, so the predicate is false for
+// every ordinary number.
+static bool arg_is_number(HavelState* H, int idx) {
+    int type = havel_type(H, idx);
+    return type == HAVEL_TINT || type == HAVEL_TFLOAT || type == HAVEL_TNUMBER;
+}
+
 // ---------------------------------------------------------------------------
 // Host functions: compositor operations
 // ---------------------------------------------------------------------------
@@ -818,7 +829,7 @@ static bool object_field_int(HavelState* H, int objIdx, const char* key,
     bool found = false;
     if (top > 0) {
         int idx = top - 1;
-        if (havel_isnumber(H, idx)) {
+        if (arg_is_number(H, idx)) {
             *out = havel_tointeger(H, idx);
             found = true;
         } else if (havel_isboolean(H, idx)) {
@@ -1000,7 +1011,7 @@ static int hf_plugin_config(HavelState* H, void*) {
     if (havel_gettop(H) >= 3) {
         if (havel_isboolean(H, 2)) {
             value = havel_toboolean(H, 2) ? "true" : "false";
-        } else if (havel_isnumber(H, 2)) {
+        } else if (arg_is_number(H, 2)) {
             double d = havel_tonumber(H, 2);
             char buf[64];
             if (d == (long long)d) snprintf(buf, sizeof buf, "%lld", (long long)d);

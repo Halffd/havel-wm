@@ -27,6 +27,9 @@
 #                     role and forces floating, size, position and
 #                     workspace; the settings of the windows the rules
 #                     manage are remembered
+#   7e. window rules (Havel script) - the same rules through the host
+#                     functions config.hv uses: window_rule({...}),
+#                     window_rules(), window_rule_remove(id)
 #   8. wallpaper      - set_wallpaper via IPC draws a generated pattern and
 #                      clears back to the solid background
 #
@@ -941,6 +944,47 @@ else
     [ "$RULES_CHECKS" -gt 0 ] || report 1 "window rules probe produced no result"
     grep -E "^FAIL" "$RULES_OUT" || true
     rm -f "$RULES_OUT"
+fi
+
+# ---------------------------------------------------------------- phase 7e
+echo "--- phase 7e: window rules through the Havel script surface"
+# The rules are also reachable from config.hv: window_rule({...}),
+# window_rules() and window_rule_remove(id). This phase drives those
+# host functions through the embedded interpreter (havel_eval), so the
+# documented script surface is covered, not only the IPC twin.
+if [ "${HAS_EMBED:-0}" -eq 0 ]; then
+    skip "window rules (Havel script) - compositor built without the havel embed"
+elif [ ! -x "$RULES_RED" ]; then
+    skip "window rules (Havel script) (wlred probe not built)"
+else
+    # The same leftover drain as phase 7d: the probe needs exactly its
+    # own wlred-rules-havel window.
+    for _ in $(seq 1 50); do
+        pgrep -x wlred >/dev/null 2>&1 || break
+        sleep 0.2
+    done
+    pkill -x wlred 2>/dev/null
+    sleep 0.3
+    HRULES_OUT="$(mktemp /tmp/havel-rules-havel-XXXXXX.txt)"
+    if python3 tests/runtime/window_rules_havel_probe.py --socket "$SOCK" \
+            --client "$RULES_RED" --display wayland-0 > "$HRULES_OUT" 2>&1; then
+        HRULES_RC=0
+    else
+        HRULES_RC=1
+    fi
+    HRULES_CHECKS=0
+    while IFS= read -r HRULES_LINE; do
+        case "$HRULES_LINE" in
+            PASS\ *) report 0 "window rules (Havel): ${HRULES_LINE#PASS }"
+                    HRULES_CHECKS=$((HRULES_CHECKS+1)) ;;
+            FAIL\ *) report 1 "window rules (Havel): ${HRULES_LINE#FAIL }"
+                    HRULES_CHECKS=$((HRULES_CHECKS+1)) ;;
+        esac
+    done < "$HRULES_OUT"
+    # A probe that died before its first check must not look green.
+    [ "$HRULES_CHECKS" -gt 0 ] || report 1 "window rules (Havel) probe produced no result"
+    grep -E "^FAIL" "$HRULES_OUT" || true
+    rm -f "$HRULES_OUT"
 fi
 
 # ---------------------------------------------------------------- phase 8

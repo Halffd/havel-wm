@@ -194,6 +194,12 @@ rejected). `window_rule_remove(id)` drops a rule, `window_rules()` lists
 them. The same rules are reachable over IPC (`window_rule`,
 `window_rule_remove`, `window_rules` — see `IPC_API.md`).
 
+The two surfaces use different key names for the X11 fields: the script
+uses `wm_class` and `wm_role` (`class` is a Havel keyword), IPC uses
+`class` and `role`. Everything else — `id`, `app_id`, `title`,
+`floating`, `width`, `height`, `x`, `y`, `workspace` — is spelled the
+same on both.
+
 The settings of the windows the rules manage are remembered per window
 (app id and title): a window that comes back starts from the settings it
 had — except for the values a rule forces. So a rule that only floats a
@@ -366,6 +372,22 @@ effects checked (IPC queries + `grim` pixel captures). Summary:
   `^!F9` sugar and `Meta+Return` name forms registered and visible in
   `get_keybindings`), `plugin_config`, `settings(...)` — all execute and
   take effect.
+- **Window rules**: a rule matched a live window by app id and forced
+  its floating state, size, position and workspace (all four read back
+  through `get_window`). The rule was applied when the window appeared,
+  a rule with the same criteria replaced the older one instead of
+  stacking, and the settings of the managed window came back when it
+  was mapped again (size, position and workspace read back from the
+  re-mapped window). A rule without a match criterion was rejected.
+  The script surface (`window_rule({...})`, `window_rules()`,
+  `window_rule_remove(id)`) was probed through the embedded interpreter
+  as well: it accepts the rule, stores it, applies the forced settings to
+  a live window and drops the rule again. That probe found a real bug —
+  the numeric fields (`width`, `height`, `x`, `y`, `workspace`) were
+  dropped on the script path, because the pinned C API's `havel_isnumber()`
+  compares against a type code `havel_type()` never returns, so every
+  number looked like a non-number. The host now checks the type codes
+  directly.
 - **background_color**: setting it changes the rendered background
   (pixel-verified).
 - **Queries**: `get_monitors` (all seven fields), `get_windows`,
@@ -408,6 +430,7 @@ full matrix, so a script author knows where the walls are:
 | Capability | Havel script | IPC | Native layer |
 |---|---|---|---|
 | Window move/resize/minimize/maximize/restore/close/focus | ✓ | ✓ | verified |
+| Window rules (match + force floating/size/position/workspace) | ✓ (`window_rule`, `wm_class`/`wm_role`) | ✓ (`window_rule`, `class`/`role`) | verified |
 | Fullscreen, opacity, always-on-top (by id) | ✓ | ✓ | verified |
 | move_to_workspace (by id), move_window_relative | ✓ | ✓ | verified |
 | move_window_relative | — | ✓ | verified |
