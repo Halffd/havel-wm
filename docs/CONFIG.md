@@ -6,8 +6,10 @@ section says so — no restart needed unless stated.
 **Every statement in this file is verified against a live compositor**
 (two-output headless boot, statements executed via `havel_run`/
 `havel_eval`, effects checked through IPC queries and framebuffer
-captures). The verification suite lives in this repo's history;
-failures found during verification were fixed, not documented around.
+captures). The automated verification lives in
+`tests/runtime/run_runtime_tests.sh` (the window rules run in two
+phases: the IPC surface and the Havel script surface); failures found
+during verification were fixed, not documented around.
 
 Three layers, in dependency order:
 
