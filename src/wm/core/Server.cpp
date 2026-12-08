@@ -3208,7 +3208,7 @@ int Server::collectIpcFds(int* out, int max) {
 bool Server::initHavelHost() {
     if (m_havelHost && m_havelHost->isInitialized()) return true;
     if (!m_havelHost) {
-        m_havelHost = new HavelHost();
+        m_havelHost = std::make_unique<HavelHost>();
     }
     if (!m_havelHost->init(this)) {
         LOG_ERROR("[Havel] Failed to initialize language host: %s",

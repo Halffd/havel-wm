@@ -452,7 +452,7 @@ public:
 
 #ifdef HAVE_HAVEL_LANG
     // Havel language embedding (scripts as compositor commands)
-    ::HavelHost* havelHost() { return m_havelHost; }
+    ::HavelHost* havelHost() { return m_havelHost.get(); }
     bool initHavelHost();  // create + load config.hv
     bool registerHavelKeybinding(uint32_t modifiers, uint32_t keysym,
                                  const char* name, std::function<void()> callback);
@@ -473,7 +473,7 @@ private:
     TextInputManager* m_textInputManager = nullptr;
 
 #ifdef HAVE_HAVEL_LANG
-    ::HavelHost* m_havelHost = nullptr;
+    std::unique_ptr<::HavelHost> m_havelHost;
 #endif
 
     // Overlay UIs (alt-tab, overview, launcher) are plugin-owned:

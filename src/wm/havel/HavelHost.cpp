@@ -1264,7 +1264,7 @@ static int hf_keybind(HavelState* H, void*) {
     HavelState* HH = host->state();
     bool ok = ctx->server->registerHavelKeybinding(mods, keysym,
         ("havel:" + std::string(spec)).c_str(),
-        [ctx, HH, global]() {
+        [HH, global]() {
             if (!HH) return;
             havel_getglobal(HH, global.c_str());
             havel_call(HH, 0, 0);
@@ -1297,8 +1297,8 @@ bool HavelHost::init(Server* server) {
         return false;
     }
 
-    auto* ctx = new HavelCompositorCtx{server};
-    havel_setuserdata(m_H, ctx);
+    m_context = std::make_unique<HavelCompositorCtx>(HavelCompositorCtx{server});
+    havel_setuserdata(m_H, m_context.get());
 
     // The SDK-side compiler hook self-registers through a static
     // initializer; lazy archive linking can drop that object (nothing

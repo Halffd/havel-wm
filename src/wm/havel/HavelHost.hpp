@@ -1,5 +1,6 @@
 #pragma once
 
+#include <memory>
 #include <string>
 #include <vector>
 
@@ -7,6 +8,7 @@
 // header only needs the forward declaration. HavelState comes from the
 // havel-lang C API (havel.h).
 namespace havel { class Server; }
+struct HavelCompositorCtx;
 struct HavelState;
 using havel::Server;
 
@@ -94,6 +96,7 @@ public:
 private:
     Server* m_server = nullptr;
     HavelState* m_H = nullptr;
+    std::unique_ptr<HavelCompositorCtx> m_context;
     bool m_initialized = false;
     std::string m_lastError;
 
