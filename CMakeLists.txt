@@ -499,11 +499,15 @@ if(ENABLE_HAVEL_LANG)
         foreach(_archive_dir IN LISTS _havel_archive_dirs)
             if(EXISTS "${_archive_dir}/libhavel_runtime.a"
                     AND EXISTS "${_archive_dir}/libhavel_compiler.a"
-                    AND EXISTS "${_archive_dir}/libhavel_modules.a"
                     AND EXISTS "${_archive_dir}/libhavel_core.a")
                 set(HAVEL_RUNTIME_LIB "${_archive_dir}/libhavel_runtime.a")
                 set(HAVEL_COMPILER_LIB "${_archive_dir}/libhavel_compiler.a")
-                set(HAVEL_MODULES_LIB "${_archive_dir}/libhavel_modules.a")
+                # Plugin builds expose havel_modules as an INTERFACE target and
+                # deliberately produce no archive. Do not fall back to a stale
+                # monolithic libhavel_lang.a merely because that file is absent.
+                if(EXISTS "${_archive_dir}/libhavel_modules.a")
+                    set(HAVEL_MODULES_LIB "${_archive_dir}/libhavel_modules.a")
+                endif()
                 set(HAVEL_CORE_LIB "${_archive_dir}/libhavel_core.a")
                 set(HAVEL_WAYLAND_PROTOS_LIB "${_archive_dir}/libwayland-protos.a")
                 set(HAVEL_EMBED_AVAILABLE ON)
@@ -583,8 +587,10 @@ if(HAVEL_EMBED_AVAILABLE)
         set(_havel_link_archives
             "${HAVEL_RUNTIME_LIB}"
             "${HAVEL_COMPILER_LIB}"
-            "${HAVEL_MODULES_LIB}"
             "${HAVEL_CORE_LIB}")
+        if(HAVEL_MODULES_LIB)
+            list(APPEND _havel_link_archives "${HAVEL_MODULES_LIB}")
+        endif()
     else()
         message(STATUS "Havel language embedding: ${HAVEL_LANG_LIB}")
         message(STATUS "Havel host bridges: ${HAVEL_CORE_LIB}")
@@ -658,6 +664,15 @@ if(HAVEL_EMBED_AVAILABLE)
         pcre2-8
         pcre2-16
     )
+
+    # Raw archives cannot carry the sibling's transitive yaml-cpp usage
+    # requirement. Link it here when the selected runtime includes YAML.
+    find_package(yaml-cpp QUIET)
+    if(TARGET yaml-cpp::yaml-cpp)
+        target_link_libraries(${PROJECT_NAME} PRIVATE yaml-cpp::yaml-cpp)
+    elseif(TARGET yaml-cpp)
+        target_link_libraries(${PROJECT_NAME} PRIVATE yaml-cpp)
+    endif()
 
     # ZIP support is optional in the sibling build. Link the available
     # implementation when the selected archives were built with it.
