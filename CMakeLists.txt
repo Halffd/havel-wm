@@ -660,7 +660,6 @@ if(HAVEL_EMBED_AVAILABLE)
         wayland-client
         dbus-1
         asound
-        pipewire-0.3
         pcre2-8
         pcre2-16
     )
