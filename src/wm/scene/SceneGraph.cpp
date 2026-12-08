@@ -169,8 +169,15 @@ Scene* scene_create(void) {
     scene->base.id = 0;
     scene->base.generation = 0;
     
-    // Create node pool
-    scene->pool = *scene_pool_create(SCENE_NODE_POOL_SIZE);
+    // Create node pool. The pool struct is temporary; its allocations are
+    // transferred into the embedded pool and released by scene_destroy().
+    SceneNodePool* pool = scene_pool_create(SCENE_NODE_POOL_SIZE);
+    if (!pool) {
+        free(scene);
+        return NULL;
+    }
+    scene->pool = *pool;
+    free(pool);
     
     scene->output_count = 0;
     scene->generation = 1;
