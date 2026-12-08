@@ -27,12 +27,12 @@ namespace havel {
 namespace {
 
 // PAM conversation: supply the password when asked, deny other prompts.
+// The response buffers are allocated here and become PAM's; modules in
+// this chain free them during pam_authenticate, so they are never
+// touched again on this side (the typed password is scrubbed through
+// scrubPassword() on our own copy instead).
 struct PamData {
     const char* password;
-    // Filled in by pamConverse so the caller can zero the password
-    // copies PAM holds after pam_authenticate (before pam_end frees).
-    struct pam_response* responses = nullptr;
-    int responseCount = 0;
 };
 
 int pamConverse(int numMsg, const struct pam_message** msg,
@@ -54,24 +54,7 @@ int pamConverse(int numMsg, const struct pam_message** msg,
         }
     }
     *resp = responses;
-
-    // Remember the buffers so authenticate() can scrub them after use.
-    pamData->responses = responses;
-    pamData->responseCount = numMsg;
     return PAM_SUCCESS;
-}
-
-// Zero every response buffer the conversation filled (they hold strdup'd
-// copies of the password). Must run before pam_end frees them.
-void scrubPamResponses(PamData& pd) {
-    if (!pd.responses) return;
-    for (int i = 0; i < pd.responseCount; i++) {
-        char* r = pd.responses[i].resp;
-        if (!r) continue;
-        size_t len = strlen(r);
-        volatile char* p = (volatile char*)r;
-        for (size_t n = 0; n < len; n++) p[n] = 0;
-    }
 }
 
 // Try the PAM service chain. pam_start's second argument is the service
@@ -127,9 +110,14 @@ bool ScreenLock::authenticate() {
     }
 
     int ret = pam_authenticate(pamh, 0);
-    // The conversation copied the password into PAM's response buffers;
-    // zero them now that pam_authenticate is done (pam_end frees them).
-    scrubPamResponses(pamData);
+    // NOTE: the PAM response buffers are NOT scrubbed here. ASAN caught a
+    // heap-use-after-free in scrubPamResponses: pam modules in this chain
+    // free the conversation responses themselves during
+    // pam_authenticate (ownership after the call is not reliably the
+    // application's - observed with the swaylock/login chain).
+    // swaylock handles this the same way: never touch the responses after
+    // pam_authenticate; the typed password is scrubbed through
+    // scrubPassword() on our own copy instead.
     if (ret != PAM_SUCCESS) {
         LOG_INFO("[ScreenLock] PAM auth failed: %s", pam_strerror(pamh, ret));
         pam_end(pamh, ret);
