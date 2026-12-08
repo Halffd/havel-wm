@@ -359,11 +359,8 @@ static int hf_notify(HavelState* H, void*) {
     const char* s1 = havel_gettop(H) >= 2 ? arg_str(H, 1) : nullptr;
     std::string summary = s0 ? s0 : "";
     std::string body = s1 ? s1 : "";
-    if (ctx && ctx->server && !summary.empty()) {
-        // Same path the IPC notify command uses
-        std::string args = "{\"summary\":\"" + summary +
-                           "\",\"body\":\"" + body + "\"}";
-        ctx->server->ipcNotify(args);
+    if (ctx && ctx->server) {
+        ctx->server->showNotification("havel-wm", summary, body, 5000);
     }
     havel_pushnil(H);
     return HAVEL_OK;

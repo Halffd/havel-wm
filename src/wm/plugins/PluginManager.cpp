@@ -386,6 +386,12 @@ bool PluginManager::pluginCommand(const std::string& pluginName, const std::stri
     return false;
 }
 
+bool PluginManager::setNotificationCallback(NotificationCallback callback) {
+    if (!m_server) return false;
+    auto* server = static_cast<Server*>(m_server);
+    return server->setNotificationCallback(std::move(callback));
+}
+
 void PluginManager::onMouseButton(uint32_t button, bool pressed, int x, int y) {
     for (auto& plugin : m_plugins) {
         // The plugin that consumed the press has handled it already: the

@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstdint>
+#include <functional>
 #include <vector>
 
 namespace havel {
@@ -9,6 +10,8 @@ namespace havel {
 class View;
 class Workspace;
 class Server;
+struct DbusNotification;
+using NotificationCallback = std::function<void(const DbusNotification&)>;
 
 /**
  * Controlled API surface for plugins.
@@ -176,6 +179,8 @@ public:
     virtual bool pluginCommand(const std::string& pluginName,
                                const std::string& cmd,
                                const std::string& arg = "") = 0;
+    // Register the overlay consumer on the Server-owned notification daemon.
+    virtual bool setNotificationCallback(NotificationCallback callback) = 0;
 
     // Keybinding registration (future)
     // virtual void registerKeybinding(uint32_t mods, uint32_t key, Callback cb) = 0;

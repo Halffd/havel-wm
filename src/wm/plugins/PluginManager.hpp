@@ -137,6 +137,7 @@ public:
     // Returns false when the plugin is unknown or did not handle it.
     bool pluginCommand(const std::string& pluginName, const std::string& cmd,
                        const std::string& arg) override;
+    bool setNotificationCallback(NotificationCallback callback) override;
 
     // -------------------------------------------------------------------------
     // Configuration

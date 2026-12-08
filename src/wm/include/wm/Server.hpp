@@ -394,6 +394,9 @@ public:
     bool openPath(const std::string& path, std::string* openedWith = nullptr);
     std::string ipcGetPlugins();
     std::string ipcNotify(const std::string& args);
+    uint32_t showNotification(const std::string& app, const std::string& summary,
+                              const std::string& body, int timeout);
+    bool setNotificationCallback(NotificationCallback callback);
     std::string ipcCloseNotification(const std::string& args);
     void closeNotification(uint32_t id);
     std::string ipcGetConfig();
@@ -485,6 +488,7 @@ private:
 
     // D-Bus notification daemon (lazily created by the IPC notify command)
     std::unique_ptr<DbusNotificationDaemon> m_notificationDaemon;
+    bool ensureNotificationDaemon();
 
     // Overlay scene layer (for Alt-Tab, Overview, etc.)
     void* m_overlayLayer = nullptr;  // wlr_scene_tree*

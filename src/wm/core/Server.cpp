@@ -3573,6 +3573,29 @@ std::string Server::ipcGetPlugins() {
     return m_ipcServer->jsonToString(result);
 }
 
+bool Server::ensureNotificationDaemon() {
+    if (m_notificationDaemon) return true;
+    auto daemon = std::make_unique<DbusNotificationDaemon>();
+    if (!daemon->initialize()) return false;
+    m_notificationDaemon = std::move(daemon);
+    return true;
+}
+
+bool Server::setNotificationCallback(NotificationCallback callback) {
+    if (!callback && !m_notificationDaemon) return true;
+    if (!ensureNotificationDaemon()) return false;
+    m_notificationDaemon->setDbusNotificationCallback(std::move(callback));
+    return true;
+}
+
+uint32_t Server::showNotification(const std::string& app,
+                                  const std::string& summary,
+                                  const std::string& body, int timeout) {
+    if (summary.empty() || !ensureNotificationDaemon()) return 0;
+    return m_notificationDaemon->showDbusNotification(
+        app, summary, body, {}, timeout);
+}
+
 std::string Server::ipcNotify(const std::string& args) {
     std::string summary = m_ipcServer->extractJsonString(args, "summary");
     std::string body = m_ipcServer->extractJsonString(args, "body");
@@ -3581,14 +3604,10 @@ std::string Server::ipcNotify(const std::string& args) {
     if (summary.empty()) {
         return m_ipcServer->createErrorResponse(-5, "Missing summary");
     }
-    if (!m_notificationDaemon) {
-        m_notificationDaemon = std::make_unique<DbusNotificationDaemon>();
-        if (!m_notificationDaemon->initialize()) {
-            m_notificationDaemon.reset();
-            return m_ipcServer->createErrorResponse(-5, "Notification daemon unavailable");
-        }
+    uint32_t id = showNotification(app, summary, body, timeout);
+    if (id == 0) {
+        return m_ipcServer->createErrorResponse(-5, "Notification daemon unavailable");
     }
-    uint32_t id = m_notificationDaemon->showDbusNotification(app, summary, body, {}, timeout);
     JsonObject result;
     result["id"] = id;
     return m_ipcServer->jsonToString(result);

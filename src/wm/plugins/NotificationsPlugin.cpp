@@ -75,14 +75,10 @@ public:
         m_margin = 16;
         m_cornerRadius = 8;
         
-        // Initialize D-Bus notification daemon
-        m_daemon = std::make_unique<DbusNotificationDaemon>();
-        if (m_daemon->initialize()) {
-            // Set callback to receive notifications from D-Bus
-            m_daemon->setDbusNotificationCallback([this](const DbusNotification& notif) {
+        if (m_api->setNotificationCallback([this](const DbusNotification& notif) {
                 onExternalNotification(notif);
-            });
-            printf("[NotificationsPlugin] D-Bus notification daemon running\n");
+            })) {
+            printf("[NotificationsPlugin] D-Bus notification callback registered\n");
         } else {
             printf("[NotificationsPlugin] Failed to start D-Bus daemon\n");
         }
@@ -91,10 +87,7 @@ public:
     }
 
     void fini() override {
-        if (m_daemon) {
-            m_daemon->shutdown();
-            m_daemon.reset();
-        }
+        if (m_api) m_api->setNotificationCallback(NotificationCallback{});
         printf("[NotificationsPlugin] Finalized (%lu notifications shown)\n",
                m_totalNotifications);
         m_api = nullptr;
@@ -225,7 +218,6 @@ public:
 
 private:
     CompositorAPI* m_api = nullptr;
-    std::unique_ptr<DbusNotificationDaemon> m_daemon;  // D-Bus notification daemon
     std::vector<Notification> m_notifications;
     size_t m_totalNotifications = 0;
     OutputFrameEvent m_lastFrameEvent;
