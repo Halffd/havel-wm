@@ -1,5 +1,12 @@
 # Scripting gaps — Havel host functions still missing
 
+> NOTE: the items below are **band-aids on the current API shape**.
+> The redesign charter (docs/REDESIGN.md) supersedes the naming: the
+> dotted module surface (`window.moveToDesktop`, `mouse.warp`,
+> `display.getMonitors`, ...) replaces the snake_case functions listed
+> here. The work items remain useful as a capability inventory; the
+> names follow docs/REDESIGN.md when implemented there.
+
 Derived from the CONFIG.md verification pass. **2026-12-05: batches 1+2 landed; 2026-12-07: batch 3
 (window_at, window_geometry, begin_drag, close_notification)
 landed** — window ops by id (`move_to_workspace`, `set_window_opacity`,
