@@ -185,11 +185,22 @@ Verified this session or user-reported:
    X client.
 3. Ghost decoration strips persist after window close.
 4. Startup black-screen history (user report; needs a real-hardware
-   reproduction matrix in Phase One).
+   reproduction matrix in Phase One). Headless verification (2026-12-08,
+   post-PAM-fix build): boots with zero black pixels, background
+   covers the full layout, two outputs, XWayland attached — the
+   black-screen defect is NOT reproducible headless; real-hardware
+   matrix still pending.
 5. Model/native geometry desync (partially fixed; committed size still
    never flows into the model).
 6. Shell apps with broken functionality (user report; audit in Phase
    Seven §7.3).
+7. **Lock screen crash (FIXED 2026-12-08):** scrubPamResponses read
+   PAM-owned response buffers after pam_authenticate — heap-use-after-
+   free on every wrong-password attempt, caught by ASAN in the runtime
+   harness. Fixed by following swaylock's ownership model (never touch
+   the responses after pam_authenticate; scrub our own password copy).
+   Harness: 140 passed, 1 failed (OpenGL smoke — no DRM render node in
+   this container).
 
 ---
 
