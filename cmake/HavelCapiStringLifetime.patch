@@ -1,0 +1,43 @@
+diff --git a/src/havel-lang/capi/havel.h b/src/havel-lang/capi/havel.h
+index b89c2ae5..445ca186 100644
+--- a/src/havel-lang/capi/havel.h
++++ b/src/havel-lang/capi/havel.h
+@@ -94,6 +94,8 @@ int havel_isthread(HavelState *H, int idx);
+ int havel_toboolean(HavelState *H, int idx);
+ double havel_tonumber(HavelState *H, int idx);
+ int64_t havel_tointeger(HavelState *H, int idx);
++// The returned pointer remains valid for the next 16 havel_tostring calls
++// on the current thread. Copy it when a longer lifetime is needed.
+ const char *havel_tostring(HavelState *H, int idx);
+ size_t havel_rawlen(HavelState *H, int idx);
+ 
+diff --git a/src/havel-lang/capi/havel_state.cpp b/src/havel-lang/capi/havel_state.cpp
+index 10e0b065..e707a268 100644
+--- a/src/havel-lang/capi/havel_state.cpp
++++ b/src/havel-lang/capi/havel_state.cpp
+@@ -12,6 +12,7 @@
+ #include <cstring>
+ #include <cstdio>
+ #include <cstdarg>
++#include <array>
+ #include <memory>
+ #include <vector>
+ #include <string>
+@@ -318,11 +319,16 @@ int64_t havel_tointeger(HavelState* H, int idx) {
+ }
+ 
+ const char* havel_tostring(HavelState* H, int idx) {
+-    static std::string buf;
++    // Host functions convert several arguments before copying them. One
++    // shared string invalidates earlier results when the next assignment
++    // frees its capacity, so rotate independent thread-local buffers.
++    static thread_local std::array<std::string, 16> buffers;
++    static thread_local size_t next_buffer = 0;
+     int t = havel_gettop(H);
+     int i = idx >= 0 ? idx : t + idx;
+     if (i < 0 || i >= t) return "";
+     const auto& v = H->stack[i];
++    auto& buf = buffers[next_buffer++ % buffers.size()];
+     if (H->vm) {
+         // Authoritative resolver for both VM id kinds (chunk-table
+         // StringValId, heap StringId). H->strings must not be consulted

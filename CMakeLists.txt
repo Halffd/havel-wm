@@ -514,6 +514,7 @@ if(ENABLE_HAVEL_LANG)
                 -DHAVEL_FETCH_REPOSITORY=${HAVEL_DEPENDENCY_REPOSITORY}
                 -DHAVEL_FETCH_COMMIT=${HAVEL_DEPENDENCY_COMMIT}
                 -DHAVEL_FETCH_SOURCE_DIR=${_havel_dep_source}
+                -DHAVEL_FETCH_PATCH=${CMAKE_CURRENT_SOURCE_DIR}/cmake/HavelCapiStringLifetime.patch
                 -P "${CMAKE_CURRENT_SOURCE_DIR}/cmake/FetchHavel.cmake"
             UPDATE_COMMAND ""
             SOURCE_DIR "${_havel_dep_source}"
