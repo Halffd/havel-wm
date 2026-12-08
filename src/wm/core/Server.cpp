@@ -40,7 +40,7 @@ Server::Server() {
 
     // Attach the shell/IPC window projection to the real window store
     // and route its mutations back into the compositor (phase 4).
-    WindowManager::ServerActions actions;
+    ShellWindowManager::ServerActions actions;
     actions.focus = [this](uint64_t id) { m_coreWindowManager.focusWindow(id); };
     actions.minimize = [this](uint64_t id) {
         if (Window* w = m_coreWindowManager.getWindow(id)) m_coreWindowManager.minimizeWindow(w);

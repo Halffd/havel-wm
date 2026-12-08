@@ -84,10 +84,9 @@ struct WindowEvent {
  *   constructed standalone), mutations are refused with a log line
  *   instead of silently pretending to succeed.
  *
- * The public method names are unchanged; IPCServer and Server call
- * sites did not need edits.
+ * The public method names are unchanged.
  */
-class WindowManager {
+class ShellWindowManager {
 public:
     using WindowCallback = std::function<void(const WindowEvent&)>;
 
@@ -105,8 +104,8 @@ public:
         std::function<void(uint32_t)> switchWorkspace;
     };
 
-    WindowManager();
-    ~WindowManager();
+    ShellWindowManager();
+    ~ShellWindowManager();
 
     // Wire the projection to the real window store + mutation path.
     // Called by Server once during composition; without it, queries

@@ -50,7 +50,7 @@ public:
         All  // Subscribe to all events
     };
 
-    IPCServer(WindowManager& windowManager);
+    IPCServer(ShellWindowManager& windowManager);
     ~IPCServer();
 
     // Start/stop IPC server
@@ -161,7 +161,7 @@ private:
     // Event type to string
     static std::string eventTypeToString(EventType type);
 
-    WindowManager& m_windowManager;
+    ShellWindowManager& m_windowManager;
     std::string m_socketPath;
     int m_serverFd = -1;
     bool m_running = false;

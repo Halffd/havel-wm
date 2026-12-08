@@ -21,7 +21,7 @@ pkg_check_modules(PNG REQUIRED libpng)
 
 # PipeWire, for the portal backend's ScreenCast streams (declared at the
 # top level so tools/portal can use it).
-pkg_check_modules(PIPEWIRE libpipewire-0.3)
+pkg_check_modules(PIPEWIRE IMPORTED_TARGET libpipewire-0.3)
 
 # librsvg rasterizes SVG app icons (alacritty ships only an SVG; themes
 # keep their scalable icons under <theme>/scalable/apps). Optional: without
@@ -399,6 +399,8 @@ set(HAVEL_DEPENDENCY_COMMIT "5de2aee20cae3537884af6d3f0e47ba1744ea941"
     CACHE STRING "Commit of the Havel monorepo the language dependency is pinned to")
 option(HAVEL_FETCH_DEPENDENCY
     "Fetch and build the pinned Havel language dependency" OFF)
+option(HAVEL_ALLOW_UNVERIFIED_DEPENDENCY
+    "Allow prebuilt archives or C API headers that cannot be matched to the pinned commit" OFF)
 set(HAVEL_ARCHIVE_DIR "" CACHE PATH
     "Monorepo build dir providing the Havel static archives (default: search)")
 set(HAVEL_SOURCE_DIR "" CACHE PATH
@@ -412,7 +414,76 @@ set(HAVEL_CORE_LIB "")
 set(HAVEL_LANG_LIB "")
 set(HAVEL_WAYLAND_PROTOS_LIB "")
 set(HAVEL_CAPI_INCLUDE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../src/havel-lang/capi")
-# ON when the dependency's archives are produced by the build itself (the
+
+# Prebuilt archives otherwise make the declared pin informational only. Check
+# both the archive build identity and the C API header checkout. Legacy dirty
+# build trees require an explicit override instead of failing elsewhere on an
+# ABI mismatch or being papered over by compatibility symbols.
+function(havel_validate_prebuilt_dependency archive_dir source_dir)
+    set(_problems "")
+    set(_identity "${archive_dir}/generated/BuildIdentity.generated.hpp")
+    if(EXISTS "${_identity}")
+        file(STRINGS "${_identity}" _commit_line
+            REGEX "^#define HAVEL_BUILD_COMMIT ")
+        string(REGEX REPLACE
+            "^#define HAVEL_BUILD_COMMIT \"([^\"]*)\".*$" "\\1"
+            _archive_commit "${_commit_line}")
+        if(NOT _archive_commit STREQUAL HAVEL_DEPENDENCY_COMMIT)
+            list(APPEND _problems
+                "archive commit ${_archive_commit} != pin ${HAVEL_DEPENDENCY_COMMIT}")
+        endif()
+        file(STRINGS "${_identity}" _dirty_line
+            REGEX "^#define HAVEL_BUILD_DIRTY \"dirty\"")
+        if(_dirty_line)
+            list(APPEND _problems "archives were built from a dirty source tree")
+        endif()
+    else()
+        list(APPEND _problems "missing ${_identity}")
+    endif()
+
+    find_package(Git QUIET)
+    if(GIT_FOUND AND EXISTS "${source_dir}/.git")
+        execute_process(
+            COMMAND "${GIT_EXECUTABLE}" -c "safe.directory=${source_dir}"
+                -C "${source_dir}" rev-parse HEAD
+            OUTPUT_VARIABLE _source_commit
+            OUTPUT_STRIP_TRAILING_WHITESPACE
+            RESULT_VARIABLE _source_rev_result)
+        if(NOT _source_rev_result EQUAL 0)
+            list(APPEND _problems "cannot read the C API source revision in ${source_dir}")
+        elseif(NOT _source_commit STREQUAL HAVEL_DEPENDENCY_COMMIT)
+            list(APPEND _problems
+                "C API source commit ${_source_commit} != pin ${HAVEL_DEPENDENCY_COMMIT}")
+        endif()
+        execute_process(
+            COMMAND "${GIT_EXECUTABLE}" -c "safe.directory=${source_dir}"
+                -C "${source_dir}" status --porcelain -- src/havel-lang/capi
+            OUTPUT_VARIABLE _capi_status
+            OUTPUT_STRIP_TRAILING_WHITESPACE
+            RESULT_VARIABLE _capi_status_result)
+        if(NOT _capi_status_result EQUAL 0 OR NOT _capi_status STREQUAL "")
+            list(APPEND _problems "C API headers in ${source_dir} have uncommitted changes")
+        endif()
+    else()
+        list(APPEND _problems "C API source ${source_dir} is not a verifiable Git checkout")
+    endif()
+
+    if(_problems)
+        string(JOIN "\n  - " _details ${_problems})
+        string(CONCAT _message
+            "Havel dependency provenance mismatch:\n  - ${_details}\n"
+            "Use HAVEL_FETCH_DEPENDENCY=ON, provide matching HAVEL_ARCHIVE_DIR "
+            "and HAVEL_SOURCE_DIR trees, or explicitly set "
+            "HAVEL_ALLOW_UNVERIFIED_DEPENDENCY=ON.")
+        if(HAVEL_ALLOW_UNVERIFIED_DEPENDENCY)
+            message(WARNING "${_message} Continuing with unverified inputs.")
+        else()
+            message(FATAL_ERROR "${_message}")
+        endif()
+    endif()
+endfunction()
+
+# ON when the dependency's archives are produced by the build itself:
 # fetched dependency): they do not exist at configure time.
 set(HAVEL_DEPENDENCY_BUILT_AT_BUILD_TIME OFF)
 if(ENABLE_HAVEL_LANG)
@@ -433,16 +504,18 @@ if(ENABLE_HAVEL_LANG)
         set(_havel_dep_source "${CMAKE_BINARY_DIR}/_deps/havel-src")
         set(_havel_dep_build "${CMAKE_BINARY_DIR}/_deps/havel-build")
         include(ExternalProject)
-        # The monorepo's index carries a gitlink for havel-wm without a
-        # .gitmodules entry, so the submodule update would fail. The
-        # language archives do not need it: no submodules are checked out.
-        if(POLICY CMP0097)
-            cmake_policy(SET CMP0097 NEW)
-        endif()
+        find_package(Git REQUIRED)
+        # safe.directory is protected Git configuration: clone --config does
+        # not make ExternalProject's later checkout honor it. The fetch
+        # script applies the command-scoped setting to every Git operation.
         ExternalProject_Add(havel_lang_dependency
-            GIT_REPOSITORY "${HAVEL_DEPENDENCY_REPOSITORY}"
-            GIT_TAG "${HAVEL_DEPENDENCY_COMMIT}"
-            GIT_SUBMODULES ""
+            DOWNLOAD_COMMAND "${CMAKE_COMMAND}"
+                -DGIT_EXECUTABLE=${GIT_EXECUTABLE}
+                -DHAVEL_FETCH_REPOSITORY=${HAVEL_DEPENDENCY_REPOSITORY}
+                -DHAVEL_FETCH_COMMIT=${HAVEL_DEPENDENCY_COMMIT}
+                -DHAVEL_FETCH_SOURCE_DIR=${_havel_dep_source}
+                -P "${CMAKE_CURRENT_SOURCE_DIR}/cmake/FetchHavel.cmake"
+            UPDATE_COMMAND ""
             SOURCE_DIR "${_havel_dep_source}"
             BINARY_DIR "${_havel_dep_build}"
             CMAKE_ARGS
@@ -530,11 +603,17 @@ if(ENABLE_HAVEL_LANG)
     endif()
 endif()
 
+if(HAVEL_EMBED_AVAILABLE AND NOT HAVEL_DEPENDENCY_BUILT_AT_BUILD_TIME)
+    get_filename_component(_havel_selected_archive_dir "${HAVEL_CORE_LIB}" DIRECTORY)
+    havel_validate_prebuilt_dependency(
+        "${_havel_selected_archive_dir}" "${_havel_source_dir}")
+
+endif()
+
 if(HAVEL_EMBED_AVAILABLE)
     list(APPEND WM_CORE_SOURCES
         src/wm/havel/HavelHost.cpp
         src/wm/havel/HavelHost.hpp
-        src/wm/havel/HavelLangStubs.cpp
     )
 endif()
 
@@ -600,15 +679,8 @@ if(HAVEL_EMBED_AVAILABLE)
     endif()
 
     target_compile_definitions(${PROJECT_NAME} PRIVATE HAVE_HAVEL_LANG)
-    # allow-multiple-definition: libhavel_core.a carries the monorepo's
-    # own havel::WindowManager (X11-based) - same class name as this WM's
-    # shell WindowManager. The archive member gets pulled for its 40
-    # non-overlapping symbols; the 15 overlapping ones then collide.
-    # The WM's objects link first, so with this flag the WM's
-    # implementations win and the archive's duplicates are ignored. Safe
-    # because the bridge code that would call the wrong instance never
-    # runs: nothing in the WM calls createHostBridge().
-    target_link_options(${PROJECT_NAME} PRIVATE -Wl,--allow-multiple-definition)
+    # The shell projection is ShellWindowManager, distinct from the
+    # monorepo's havel::WindowManager. Duplicate definitions are link errors.
     # Release sibling archives contain LLVM ThinLTO bitcode. GNU ld cannot
     # consume those archive members; Clang's lld driver handles them through
     # the matching LLVM plugin.
@@ -663,14 +735,42 @@ if(HAVEL_EMBED_AVAILABLE)
         pcre2-8
         pcre2-16
     )
+    if(PIPEWIRE_FOUND)
+        target_link_libraries(${PROJECT_NAME} PRIVATE PkgConfig::PIPEWIRE)
+    endif()
 
-    # Raw archives cannot carry the sibling's transitive yaml-cpp usage
-    # requirement. Link it here when the selected runtime includes YAML.
-    find_package(yaml-cpp QUIET)
-    if(TARGET yaml-cpp::yaml-cpp)
-        target_link_libraries(${PROJECT_NAME} PRIVATE yaml-cpp::yaml-cpp)
-    elseif(TARGET yaml-cpp)
-        target_link_libraries(${PROJECT_NAME} PRIVATE yaml-cpp)
+    # Match the selected archives' own dependency builds before consulting
+    # host packages: a different OpenCV/YAML major is not ABI-compatible.
+    get_filename_component(_havel_archive_dir_for_links "${HAVEL_CORE_LIB}" DIRECTORY)
+    set(_havel_dependency_link
+        "${_havel_archive_dir_for_links}/CMakeFiles/havel.dir/link.txt")
+    set(_havel_dependency_link_line "")
+    if(EXISTS "${_havel_dependency_link}")
+        file(STRINGS "${_havel_dependency_link}" _havel_dependency_link_line)
+    endif()
+
+    string(REGEX MATCHALL "/[^ \"]*libyaml-cpp\\.so[^ \"]*"
+        _havel_yaml_candidates "${_havel_dependency_link_line}")
+    set(_havel_yaml_libraries "")
+    foreach(_library IN LISTS _havel_yaml_candidates)
+        if(EXISTS "${_library}")
+            list(APPEND _havel_yaml_libraries "${_library}")
+        endif()
+    endforeach()
+    if(_havel_yaml_libraries)
+        target_link_libraries(${PROJECT_NAME} PRIVATE ${_havel_yaml_libraries})
+    else()
+        find_package(yaml-cpp QUIET)
+        if(TARGET yaml-cpp::yaml-cpp)
+            target_link_libraries(${PROJECT_NAME} PRIVATE yaml-cpp::yaml-cpp)
+        elseif(TARGET yaml-cpp)
+            target_link_libraries(${PROJECT_NAME} PRIVATE yaml-cpp)
+        else()
+            find_library(HAVEL_YAML_LIBRARY NAMES yaml-cpp)
+            if(HAVEL_YAML_LIBRARY)
+                target_link_libraries(${PROJECT_NAME} PRIVATE "${HAVEL_YAML_LIBRARY}")
+            endif()
+        endif()
     endif()
 
     # ZIP support is optional in the sibling build. Link the available
@@ -695,7 +795,18 @@ if(HAVEL_EMBED_AVAILABLE)
     # the modules the monorepo's own link uses (core/imgproc/imgcodecs) -
     # ${OPENCV_LIBRARIES} wholesale drags in opencv_viz and its VTK
     # dependency (351 unresolved vtk:: symbols - observed).
-    if(OPENCV_FOUND)
+    string(REGEX MATCHALL
+        "/[^ \"]*libopencv_(core|imgproc|imgcodecs)\\.so[^ \"]*"
+        _havel_opencv_candidates "${_havel_dependency_link_line}")
+    set(_havel_opencv_libraries "")
+    foreach(_library IN LISTS _havel_opencv_candidates)
+        if(EXISTS "${_library}")
+            list(APPEND _havel_opencv_libraries "${_library}")
+        endif()
+    endforeach()
+    if(_havel_opencv_libraries)
+        target_link_libraries(${PROJECT_NAME} PRIVATE ${_havel_opencv_libraries})
+    elseif(OPENCV_FOUND)
         foreach(_cvlib opencv_core opencv_imgproc opencv_imgcodecs)
             if(";${OPENCV_LIBRARIES};" MATCHES ";${_cvlib};")
                 target_link_libraries(${PROJECT_NAME} PRIVATE ${_cvlib})

@@ -423,7 +423,7 @@ public:
 
     // Shell window manager accessor (id-based operations; the projection
     // the IPC commands use)
-    havel::WindowManager& windowManager() { return m_windowManager; }
+    havel::ShellWindowManager& windowManager() { return m_windowManager; }
 
     // Introspection accessors for the Havel host fns (same data the IPC
     // query twins return).
@@ -462,7 +462,7 @@ private:
     std::array<std::unique_ptr<Workspace>, WORKSPACE_COUNT> m_workspaces;
     uint32_t m_activeWorkspace = 0;
     FocusManager m_focusManager;
-    havel::WindowManager m_windowManager;  // Shell window manager (IPC)
+    havel::ShellWindowManager m_windowManager;  // Shell window manager (IPC)
     havel::CoreWindowManager m_coreWindowManager;  // Real window management
     Scene* m_sceneGraph = nullptr;  // True scene graph
 

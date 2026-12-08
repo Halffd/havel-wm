@@ -293,7 +293,7 @@ namespace {
 
 namespace havel {
 
-IPCServer::IPCServer(WindowManager& windowManager)
+IPCServer::IPCServer(ShellWindowManager& windowManager)
     : m_windowManager(windowManager)
 {
 }
