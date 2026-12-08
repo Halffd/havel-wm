@@ -12,8 +12,8 @@ WindowButton::WindowButton(const WindowInfo& info, QWidget* parent)
     , m_windowId(info.id)
     , m_appId(info.appId)
     , m_title(info.title)
-    , m_active(info.isFocused())
-    , m_urgent(info.isUrgent())
+    , m_active(info.focused)
+    , m_maximized(info.maximized)
 {
     updateInfo(info);
     updateStyle();
@@ -30,8 +30,8 @@ void WindowButton::updateInfo(const WindowInfo& info) {
     m_windowId = info.id;
     m_appId = info.appId;
     m_title = info.title;
-    m_active = info.isFocused();
-    m_urgent = info.isUrgent();
+    m_active = info.focused;
+    m_maximized = info.maximized;
     
     // Truncate title if too long
     QString displayText = info.title;
@@ -63,12 +63,11 @@ void WindowButton::updateStyle() {
         styles << "background: #3a3a45";
         styles << "border-color: #6496ff";
     }
-    
-    if (m_urgent) {
-        styles << "background: #4a3a3a";
-        styles << "border-color: #ff6464";
+
+    if (m_maximized) {
+        styles << "font-weight: bold";
     }
-    
+
     setStyleSheet(styles.join("; "));
 }
 
@@ -85,8 +84,7 @@ void WindowButton::contextMenuEvent(QContextMenuEvent* event) {
     // Window actions
     QAction* focusAction = menu.addAction(m_active ? "Unfocus" : "Focus");
     menu.addSeparator();
-    
-    QAction* pinAction = menu.addAction(m_pinned ? "Unpin from taskbar" : "Pin to taskbar");
+
     QAction* minimizeAction = menu.addAction("Minimize");
     QAction* maximizeAction = menu.addAction(m_maximized ? "Unmaximize" : "Maximize");
     menu.addSeparator();
@@ -99,17 +97,10 @@ void WindowButton::contextMenuEvent(QContextMenuEvent* event) {
         emit rightClicked(m_windowId);
     });
     connect(maximizeAction, &QAction::triggered, this, [this]() {
-        // Would need IPC support for maximize
+        emit maximizeRequested(m_windowId);
     });
     connect(closeAction, &QAction::triggered, this, [this]() {
         emit closeRequested(m_windowId);
-    });
-    connect(pinAction, &QAction::triggered, this, [this]() {
-        if (m_pinned) {
-            emit unpinRequested(m_appId);
-        } else {
-            emit pinRequested(m_appId);
-        }
     });
     
     menu.exec(event->globalPos());

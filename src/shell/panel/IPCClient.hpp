@@ -4,26 +4,33 @@
 #include <QString>
 #include <QVector>
 #include <QLocalSocket>
+#include <QHash>
+#include <QJsonObject>
+#include <QJsonValue>
 
 namespace havel {
 
+// One window as the compositor reports it over IPC.
 struct WindowInfo {
-    quint64 id;
+    quint64 id = 0;
     QString appId;
     QString title;
-    quint32 workspace;
-    quint32 flags;
-    
-    bool isFocused() const { return flags & 1; }
-    bool isUrgent() const { return flags & 2; }
-    bool isMinimized() const { return flags & 4; }
-    bool isFloating() const { return flags & 8; }
-    bool isFullscreen() const { return flags & 16; }
-    bool isMaximized() const { return flags & 32; }
+    quint32 workspace = 0;
+    bool focused = false;
+    bool minimized = false;
+    bool floating = false;
+    bool fullscreen = false;
+    bool maximized = false;
+    double opacity = 1.0;
 };
 
 /**
- * IPC client for communicating with compositor
+ * IPC client for communicating with the compositor.
+ *
+ * The compositor speaks JSON-RPC 2.0 (see IPC_API.md): a request is
+ * {"jsonrpc":"2.0","id":N,"method":"...","params":{...}} and the answer
+ * is {"id":N,"result":...} or {"id":N,"error":{"code":..,"message":..}}.
+ * One request per line, one answer per line.
  */
 class IPCClient : public QObject {
     Q_OBJECT
@@ -40,27 +47,19 @@ public:
     // Query window data
     void requestWindows();
     void requestFocused();
-    
+
     // Window actions
     void focusWindow(quint64 id);
     void minimizeWindow(quint64 id);
+    void maximizeWindow(quint64 id);
     void restoreWindow(quint64 id);
-    
-    // Panel control
-    void sendCommand(const QString& cmd);
+    void closeWindow(quint64 id);
 
     // Get current window list
     const QVector<WindowInfo>& windows() const { return m_windows; }
-    
-    // Closed apps tracking
-    struct ClosedApp {
-        QString appId;
-        QString title;
-        QString icon;
-        QString exec;
-    };
-    const QVector<ClosedApp>& closedApps() const { return m_closedApps; }
-    void reopenClosedApp(int index);
+
+    // The window the compositor reports as focused
+    quint64 focusedWindowId() const { return m_focusedWindowId; }
 
 signals:
     void connected();
@@ -76,16 +75,19 @@ private slots:
     void onSocketError(QLocalSocket::LocalSocketError error);
 
 private:
-    void sendMessage(const QString& msg);
-    void parseResponse(const QString& response);
-    WindowInfo parseWindowInfo(const QString& json);
+    void sendRequest(const QString& method, const QJsonObject& params);
+    void handleResponse(const QString& method, const QJsonValue& result);
+    static WindowInfo parseWindow(const QJsonObject& object);
 
     QLocalSocket* m_socket;
     QString m_socketPath;
     bool m_connected = false;
     QVector<WindowInfo> m_windows;
-    QVector<ClosedApp> m_closedApps;
-    QString m_buffer;
+    QByteArray m_buffer;
+    int m_nextRequestId = 1;
+    // Request id -> method, so an answer can be routed to its caller.
+    QHash<int, QString> m_pending;
+    quint64 m_focusedWindowId = 0;
 };
 
 } // namespace havel

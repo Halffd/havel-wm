@@ -43,6 +43,7 @@ PanelWindow::PanelWindow(QWidget* parent)
     QTimer::singleShot(500, this, [this]() {
         if (m_ipcClient->isConnected()) {
             m_ipcClient->requestWindows();
+            m_ipcClient->requestFocused();
         }
     });
     
@@ -51,6 +52,7 @@ PanelWindow::PanelWindow(QWidget* parent)
     connect(refreshTimer, &QTimer::timeout, this, [this]() {
         if (m_ipcClient->isConnected()) {
             m_ipcClient->requestWindows();
+            m_ipcClient->requestFocused();
         }
     });
     refreshTimer->start(2000);  // Refresh every 2 seconds
@@ -164,8 +166,7 @@ void PanelWindow::onWindowsUpdated(const QVector<WindowInfo>& windows) {
             button = new WindowButton(info, this);
             connect(button, &WindowButton::clicked, this, &PanelWindow::onWindowButtonClicked);
             connect(button, &WindowButton::rightClicked, this, &PanelWindow::onWindowButtonRightClicked);
-            connect(button, &WindowButton::pinRequested, this, &PanelWindow::onPinRequested);
-            connect(button, &WindowButton::unpinRequested, this, &PanelWindow::onUnpinRequested);
+            connect(button, &WindowButton::maximizeRequested, this, &PanelWindow::onMaximizeRequested);
             connect(button, &WindowButton::closeRequested, this, &PanelWindow::onCloseRequested);
             m_layout->addWidget(button);
             m_buttons.append(button);
@@ -220,6 +221,7 @@ void PanelWindow::onIPCError(const QString& error) {
 void PanelWindow::onIPCConnected() {
     m_statusLabel->setText("Connected");
     m_ipcClient->requestWindows();
+    m_ipcClient->requestFocused();
 }
 
 void PanelWindow::onIPCDisconnected() {
@@ -242,20 +244,12 @@ WindowButton* PanelWindow::findButton(quint64 windowId) {
     return nullptr;
 }
 
-void PanelWindow::onPinRequested(const QString& appId) {
-    // Pin app to taskbar - would persist to config
-    m_ipcClient->sendCommand(QString("PIN %1").arg(appId));
-}
-
-void PanelWindow::onUnpinRequested(const QString& appId) {
-    // Unpin app from taskbar
-    m_ipcClient->sendCommand(QString("UNPIN %1").arg(appId));
+void PanelWindow::onMaximizeRequested(quint64 windowId) {
+    m_ipcClient->maximizeWindow(windowId);
 }
 
 void PanelWindow::onCloseRequested(quint64 windowId) {
-    // Close window - would need compositor support
-    // For now, just minimize
-    m_ipcClient->minimizeWindow(windowId);
+    m_ipcClient->closeWindow(windowId);
 }
 
 // Drag and Drop support
@@ -272,31 +266,23 @@ void PanelWindow::dragMoveEvent(QDragMoveEvent* event) {
 }
 
 void PanelWindow::dropEvent(QDropEvent* event) {
-    if (event->mimeData()->hasUrls()) {
-        QList<QUrl> urls = event->mimeData()->urls();
-        QStringList uris;
-        
-        for (const QUrl& url : urls) {
-            if (url.isLocalFile()) {
-                uris << url.toLocalFile();
-            } else {
-                uris << url.toString();
-            }
-        }
-        
-        // Check if dropping on taskbar area
-        if (uris.size() > 0) {
-            // Check if any are .desktop files
-            for (const QString& uri : uris) {
-                if (uri.endsWith(".desktop")) {
-                    // Pin this app to taskbar
-                    onPinRequested(uri);
-                }
-            }
-        }
-        
-        event->acceptProposedAction();
+    if (!event->mimeData()->hasUrls()) {
+        event->ignore();
+        return;
     }
+
+    for (const QUrl& url : event->mimeData()->urls()) {
+        if (!url.isLocalFile()) continue;
+        const QString path = url.toLocalFile();
+        if (!path.endsWith(".desktop")) continue;
+
+        // A dropped desktop file starts the application it describes.
+        AppEntry entry = m_launcher->appLauncher()->parseDesktopFile(path);
+        if (entry.exec.isEmpty()) continue;
+        m_launcher->appLauncher()->launch(entry);
+    }
+
+    event->acceptProposedAction();
 }
 
 } // namespace havel

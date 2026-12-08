@@ -36,3 +36,20 @@ target_link_libraries(havel-panel PRIVATE
 
 # Install
 install(TARGETS havel-panel RUNTIME DESTINATION bin)
+
+# Panel IPC client test: the panel's own client against a live
+# compositor (the panel talks to the compositor over this socket).
+add_executable(test-panel-ipc
+    ${CMAKE_SOURCE_DIR}/tests/test_panel_ipc.cpp
+    IPCClient.cpp
+    IPCClient.hpp
+)
+set_target_properties(test-panel-ipc PROPERTIES AUTOMOC ON)
+target_include_directories(test-panel-ipc PRIVATE
+    ${CMAKE_CURRENT_SOURCE_DIR}
+)
+target_link_libraries(test-panel-ipc PRIVATE
+    Qt6::Core
+    Qt6::Network
+)
+

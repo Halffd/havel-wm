@@ -48,7 +48,10 @@ public:
     
     // Launch by command
     static void launchCommand(const QString& command);
-    
+
+    // Parse one .desktop file (also used for files dropped on the panel)
+    AppEntry parseDesktopFile(const QString& path);
+
     // Pinned apps
     QStringList pinnedApps() const { return m_favorites; }
     void pinApp(const QString& appId);
@@ -61,7 +64,6 @@ signals:
 
 private:
     void scanDirectory(const QString& dir);
-    AppEntry parseDesktopFile(const QString& path);
     QString parseDesktopValue(const QString& content, const QString& key);
     QStringList parseDesktopList(const QString& content, const QString& key);
     

@@ -30,6 +30,8 @@
 #   7e. window rules (Havel script) - the same rules through the host
 #                     functions config.hv uses: window_rule({...}),
 #                     window_rules(), window_rule_remove(id)
+#   7f. panel IPC - the Qt panel's client sees the window list and its
+#                     focus/minimize/close calls reach the compositor
 #   8. wallpaper      - set_wallpaper via IPC draws a generated pattern and
 #                      clears back to the solid background
 #
@@ -987,6 +989,51 @@ else
     rm -f "$HRULES_OUT"
 fi
 
+# ---------------------------------------------------------------- phase 7f
+echo "--- phase 7f: the Qt panel's IPC client"
+# The panel is the only Qt app that talks to the compositor: it reads the
+# window list and drives focus/minimize/maximize/restore/close over the
+# IPC socket. This phase runs the panel's own client (test-panel-ipc)
+# against the live compositor with one probe window mapped: the client
+# must see the window and its calls must change the compositor state.
+PANEL_IPC_TEST="$BUILD_DIR/src/shell/panel/test-panel-ipc"
+if [ ! -x "$PANEL_IPC_TEST" ]; then
+    skip "panel IPC client (test-panel-ipc not built - needs Qt6)"
+elif [ ! -x "$RULES_RED" ]; then
+    skip "panel IPC client (wlred probe not built)"
+else
+    for _ in $(seq 1 50); do
+        pgrep -x wlred >/dev/null 2>&1 || break
+        sleep 0.2
+    done
+    pkill -x wlred 2>/dev/null
+    sleep 0.3
+    WAYLAND_DISPLAY=wayland-0 setsid "$RULES_RED" magenta follow \
+        --app-id=panel-probe --title=panel-probe-window >/dev/null 2>&1 &
+    PANEL_PID=$!
+    PANEL_OUT="$(mktemp /tmp/havel-panel-ipc-XXXXXX.txt)"
+    if timeout 120 "$PANEL_IPC_TEST" "$SOCK" panel-probe > "$PANEL_OUT" 2>&1; then
+        PANEL_RC=0
+    else
+        PANEL_RC=1
+    fi
+    PANEL_CHECKS=0
+    while IFS= read -r PANEL_LINE; do
+        case "$PANEL_LINE" in
+            PASS\ *) report 0 "panel IPC: ${PANEL_LINE#PASS }"
+                    PANEL_CHECKS=$((PANEL_CHECKS+1)) ;;
+            FAIL\ *) report 1 "panel IPC: ${PANEL_LINE#FAIL }"
+                    PANEL_CHECKS=$((PANEL_CHECKS+1)) ;;
+        esac
+    done < "$PANEL_OUT"
+    # A test that died before its first check must not look green.
+    [ "$PANEL_CHECKS" -gt 0 ] || report 1 "panel IPC test produced no result"
+    grep -E "^FAIL" "$PANEL_OUT" || true
+    rm -f "$PANEL_OUT"
+    kill $PANEL_PID 2>/dev/null
+    pkill -x wlred 2>/dev/null
+fi
+
 # ---------------------------------------------------------------- phase 8
 echo "--- phase 8: wallpaper behind windows"
 # The wallpaper 'cleared' check counts magenta pixels frame-wide: a live
@@ -1847,10 +1894,38 @@ GAPX
     rm -f "$GAP60CAP" "$GAP10CAP"
 
     # -- floating_rule: a foot with the ruled app-id must spawn floating
+    # The window is looked up by its own app id: winfield matches the
+    # FIRST window containing "foot" and the feet of the earlier phases
+    # are still alive, so the generic match read a stale window that was
+    # not floating (observed: "floating_rule floats the match
+    # (floating=False)"). The poll waits for the ruled window itself and
+    # for the rule to be applied to it.
     hrun 'floating_rule("harness_float")' >/dev/null
-    (WAYLAND_DISPLAY=wayland-0 timeout 30 foot -a harness_float -e sh -c 'sleep 20' > /dev/null 2>&1 &)
-    sleep 1.5
-    FLT=$(winfield floating)
+    (WAYLAND_DISPLAY=wayland-0 timeout 60 foot -a harness_float -e sh -c 'sleep 50' > /dev/null 2>&1 &)
+    FLT=$(python3 - "$SOCK" <<'FLTCHK' 2>/dev/null
+import socket, json, sys, time
+value = ""
+deadline = time.time() + 30
+while time.time() < deadline:
+    try:
+        s = socket.socket(socket.AF_UNIX); s.settimeout(5)
+        s.connect(sys.argv[1])
+        s.sendall((json.dumps({"jsonrpc":"2.0","id":1,"method":"get_windows","params":{}})+"\n").encode())
+        r = json.loads(s.recv(65536)); s.close()
+        wins = r.get("result", [])
+        if isinstance(wins, dict): wins = wins.get("windows", [])
+        for w in wins:
+            if w.get("appId", "") == "harness_float":
+                value = "True" if w.get("floating") else "False"
+                break
+        if value == "True":
+            break
+    except Exception:
+        pass
+    time.sleep(0.5)
+print(value)
+FLTCHK
+)
     report $([ "$FLT" = "True" ] && echo 0 || echo 1) "floating_rule floats the match (floating=$FLT)"
 
     # -- default_layout + border_size reach their handlers

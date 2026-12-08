@@ -28,10 +28,8 @@ public:
 signals:
     void clicked(quint64 windowId);
     void rightClicked(quint64 windowId);
-    void pinRequested(const QString& appId);
-    void unpinRequested(const QString& appId);
+    void maximizeRequested(quint64 windowId);
     void closeRequested(quint64 windowId);
-    void reopenRequested(int closedAppIndex);
 
 protected:
     void mousePressEvent(QMouseEvent* event) override;
@@ -39,13 +37,11 @@ protected:
 
 private:
     void updateStyle();
-    
+
     quint64 m_windowId;
     QString m_appId;
     QString m_title;
     bool m_active = false;
-    bool m_urgent = false;
-    bool m_pinned = false;
     bool m_maximized = false;
 };
 

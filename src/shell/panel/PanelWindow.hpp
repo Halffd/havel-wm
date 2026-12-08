@@ -36,8 +36,7 @@ private slots:
     void onFocusedChanged(quint64 windowId);
     void onWindowButtonClicked(quint64 windowId);
     void onWindowButtonRightClicked(quint64 windowId);
-    void onPinRequested(const QString& appId);
-    void onUnpinRequested(const QString& appId);
+    void onMaximizeRequested(quint64 windowId);
     void onCloseRequested(quint64 windowId);
     void onIPCError(const QString& error);
     void onIPCConnected();

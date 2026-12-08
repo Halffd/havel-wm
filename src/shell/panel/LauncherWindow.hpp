@@ -21,6 +21,10 @@ public:
     // Show launcher at cursor position
     void showAtCursor();
 
+    // The application catalog behind the launcher (the panel starts a
+    // dropped .desktop file through it).
+    AppLauncher* appLauncher() const { return m_launcher; }
+
 protected:
     void keyPressEvent(QKeyEvent* event) override;
     void focusOutEvent(QFocusEvent* event) override;
