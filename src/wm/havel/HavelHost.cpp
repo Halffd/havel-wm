@@ -783,15 +783,14 @@ static int hf_settings(HavelState* H, void*) {
         std::string value = v ? v : "";
         // settingsSet returns false when a typed key rejects the value;
         // surface that so scripts can detect the failure.
-        havel_pushboolean(H, value.empty() ? 0 :
-            (ctx->server->settingsSet(key, value) ? 1 : 0));
+        havel_pushboolean(H, ctx->server->settingsSet(key, value) ? 1 : 0);
         return HAVEL_OK;
     }
-    std::string value = ctx->server->settingsGet(key);
-    if (value.empty()) {
-        havel_pushnil(H);
+    auto value = ctx->server->settingsGet(key);
+    if (value) {
+        havel_pushstring(H, value->c_str());
     } else {
-        havel_pushstring(H, value.c_str());
+        havel_pushnil(H);
     }
     return HAVEL_OK;
 }
@@ -1264,8 +1263,16 @@ static int hf_keybind(HavelState* H, void*) {
         [HH, global]() {
             if (!HH) return;
             havel_getglobal(HH, global.c_str());
-            havel_call(HH, 0, 0);
+            if (havel_pcall(HH, 0, 0, 0) != HAVEL_OK) {
+                const char* error = havel_errmsg(HH);
+                LOG_ERROR("[Havel] keybinding callback failed: %s",
+                          error ? error : "unknown error");
+            }
         });
+    if (!ok) {
+        havel_pushnil(H);
+        havel_setglobal(H, global.c_str());
+    }
 
     havel_pushboolean(H, ok ? 1 : 0);
     return HAVEL_OK;
@@ -1435,7 +1442,7 @@ void HavelHost::registerHostFunctions() {
     havel_pushcfunction_with_ctx(m_H, hf_window_rule, nullptr, "window_rule");
     havel_pushcfunction_with_ctx(m_H, hf_window_rule_remove, nullptr, "window_rule_remove");
     havel_pushcfunction_with_ctx(m_H, hf_window_rules, nullptr, "window_rules");
-    havel_pop(m_H, 1);
+    havel_pop(m_H, 4);
     havel_pushcfunction_with_ctx(m_H, hf_default_layout, nullptr, "default_layout");
     havel_pop(m_H, 1);
     havel_pushcfunction_with_ctx(m_H, hf_workspace_count, nullptr, "workspace_count");
@@ -1583,6 +1590,7 @@ bool HavelHost::evalString(const std::string& source, std::string* result,
         m_lastError = "not initialized";
         return false;
     }
+    if (result) result->clear();
     void* pin = havel_pin_main_chunk(m_H);
     int status = havel_loadstring(m_H, source.c_str(), name.c_str());
     if (status != HAVEL_OK) {

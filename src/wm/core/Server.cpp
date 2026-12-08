@@ -1620,9 +1620,10 @@ bool Server::settingsSet(const std::string& key, const std::string& value) {
     return true;
 }
 
-std::string Server::settingsGet(const std::string& key) const {
+std::optional<std::string> Server::settingsGet(const std::string& key) const {
     auto it = m_settings.find(key);
-    return it == m_settings.end() ? std::string() : it->second;
+    if (it == m_settings.end()) return std::nullopt;
+    return it->second;
 }
 
 void Server::settingsLoad() {
@@ -1673,12 +1674,12 @@ std::string Server::ipcSettings(const std::string& args) {
         }
         if (action == "get") {
             std::string key = j.value("key", "");
-            std::string value = settingsGet(key);
-            if (value.empty())
+            auto value = settingsGet(key);
+            if (!value)
                 return m_ipcServer->createErrorResponse(-3, "No such setting: " + key);
             nlohmann::json r;
             r["key"] = key;
-            r["value"] = value;
+            r["value"] = *value;
             return r.dump();
         }
         if (action == "list") {

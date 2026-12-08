@@ -17,6 +17,7 @@
 #include "core/WindowRuleManager.hpp"
 #include "scene/SceneGraph.hpp"
 #include <memory>
+#include <optional>
 #include <array>
 #include <map>
 #include <vector>
@@ -308,7 +309,7 @@ public:
     //   anything else -> stored for scripts/REPL
     // Returns false (without storing) when a typed key's value is invalid.
     bool settingsSet(const std::string& key, const std::string& value);
-    std::string settingsGet(const std::string& key) const;
+    std::optional<std::string> settingsGet(const std::string& key) const;
     const std::map<std::string, std::string>& settingsAll() const { return m_settings; }
     void settingsLoad();  // read + apply persisted settings (boot)
     std::string ipcSettings(const std::string& args);
