@@ -3,6 +3,13 @@
 One file, the whole surface. Everything here is live-applied where the
 section says so — no restart needed unless stated.
 
+> NOTE: this documents the CURRENT API (snake_case host functions,
+> JSON config files). The redesign charter — `docs/REDESIGN.md` —
+> replaces this surface with Havel's dotted modules (`window.*`,
+> `mouse.*`, `display.*`), `config { }` blocks, and arrow hotkeys.
+> New scripts should target the charter's surface; this file stays
+> accurate until each piece migrates.
+
 **Every statement in this file is verified against a live compositor**
 (two-output headless boot, statements executed via `havel_run`/
 `havel_eval`, effects checked through IPC queries and framebuffer
