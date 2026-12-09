@@ -854,6 +854,76 @@ else()
     endif()
 endif()
 
+# Phase Two embed test (signed off 2026-12-08): HavelEngine must work
+# from an arbitrary embedding host - no compositor, no C API, no stubs.
+# This is the gate for every Phase Two adapter. Re-run after any change
+# to the Havel dependency (fetch, pin bump, archive rebuild).
+if(HAVEL_EMBED_AVAILABLE)
+    add_executable(test-havel-embed tests/embed/test_havel_engine_embed.cpp)
+    # The Havel archives are C++23; a C++17 TU including their headers
+    # fails on std::span and the fmt formatter specialization.
+    set_target_properties(test-havel-embed PROPERTIES CXX_STANDARD 23 CXX_STANDARD_REQUIRED ON)
+    target_compile_definitions(test-havel-embed PRIVATE
+        ENABLE_HAVEL_LANG
+        ENABLE_MODULE_PLUGINS
+        HAVE_LIBFFI
+        HAVE_OPENCV
+        HAVE_READLINE
+    )
+    target_include_directories(test-havel-embed PRIVATE
+        "${HAVEL_SOURCE_DIR}/src"
+        "${HAVEL_SOURCE_DIR}/src/include"
+        "${HAVEL_SOURCE_DIR}/include"
+        "${HAVEL_SOURCE_DIR}/src/havel-lang"
+    )
+    target_link_libraries(test-havel-embed PRIVATE
+        -Wl,--start-group
+        "${HAVEL_CORE_LIB}"
+        "${HAVEL_RUNTIME_LIB}"
+        "${HAVEL_COMPILER_LIB}"
+        $<$<BOOL:${HAVEL_WAYLAND_PROTOS_LIB}>:${HAVEL_WAYLAND_PROTOS_LIB}>
+        -Wl,--end-group
+        pthread dl m crypto ssl readline
+        X11 Xrandr Xinerama Xext Xi Xtst SM ICE
+        ffi wayland-client dbus-1 asound pcre2-8 pcre2-16
+    )
+    # Mirror the archive-matching dependency links (yaml/zip/opencv/
+    # tesseract/fmt/archive/xkbcommon) from the dependency's own link line.
+    get_filename_component(_embed_havel_dir "${HAVEL_CORE_LIB}" DIRECTORY)
+    set(_embed_dep_link "${_embed_havel_dir}/CMakeFiles/havel.dir/link.txt")
+    set(_embed_dep_line "")
+    if(EXISTS "${_embed_dep_link}")
+        file(STRINGS "${_embed_dep_link}" _embed_dep_line)
+    endif()
+    foreach(_pat "libyaml-cpp[.]so" "libopencv_(core|imgproc|imgcodecs)[.]so" "libfmt[.]so" "libzip[.]so")
+        string(REGEX MATCHALL "/[^ \"]*${_pat}[^ \"]*" _cand "${_embed_dep_line}")
+        foreach(_lib IN LISTS _cand)
+            if(EXISTS "${_lib}")
+                target_link_libraries(test-havel-embed PRIVATE "${_lib}")
+            endif()
+        endforeach()
+    endforeach()
+    find_library(HAVEL_EMBED_TESSERACT NAMES tesseract)
+    if(HAVEL_EMBED_TESSERACT)
+        target_link_libraries(test-havel-embed PRIVATE "${HAVEL_EMBED_TESSERACT}")
+    endif()
+    find_library(HAVEL_EMBED_ARCHIVE NAMES archive)
+    if(HAVEL_EMBED_ARCHIVE)
+        target_link_libraries(test-havel-embed PRIVATE "${HAVEL_EMBED_ARCHIVE}")
+    endif()
+    find_library(HAVEL_EMBED_XKBCOMMON NAMES xkbcommon)
+    if(HAVEL_EMBED_XKBCOMMON)
+        target_link_libraries(test-havel-embed PRIVATE "${HAVEL_EMBED_XKBCOMMON}")
+    endif()
+    find_library(HAVEL_EMBED_FMT NAMES fmt)
+    if(HAVEL_EMBED_FMT)
+        target_link_libraries(test-havel-embed PRIVATE "${HAVEL_EMBED_FMT}")
+    endif()
+    if(TARGET havel_lang_dependency)
+        add_dependencies(test-havel-embed havel_lang_dependency)
+    endif()
+endif()
+
 # Link with wlroots bridge library and other libraries
 # wayland-client: the bridge's persistent self-injection keyboard is a
 # wayland CLIENT of the compositor's own socket (wl_display_connect) -

@@ -173,7 +173,7 @@ echo "--- phase 0: unit tests (no compositor needed)"
 # Pure unit binaries built alongside the compositor. The font module's
 # test generates its own bitmap font at run time, so it needs nothing
 # from the environment.
-for U in "$BUILD_DIR/test-font" "$BUILD_DIR/test-utilities" "$BUILD_DIR/test-keybinding" "$BUILD_DIR/test-keybinding-manager" "$BUILD_DIR/test-renderer-selection" "$BUILD_DIR/test-app-icons" "$BUILD_DIR/test-window-rules"; do
+for U in "$BUILD_DIR/test-font" "$BUILD_DIR/test-utilities" "$BUILD_DIR/test-keybinding" "$BUILD_DIR/test-keybinding-manager" "$BUILD_DIR/test-renderer-selection" "$BUILD_DIR/test-app-icons" "$BUILD_DIR/test-window-rules" "$BUILD_DIR/test-havel-embed"; do
     NAME=$(basename "$U")
     if [ -x "$U" ]; then
         # 60s was too short on a loaded box: a run that stretched to 100
