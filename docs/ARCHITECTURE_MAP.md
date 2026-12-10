@@ -240,6 +240,37 @@ Verified this session or user-reported:
    compositor commits (model width stops reading 0), or should the
    model rect be deleted in favor of always reading native geometry?
 
+**SIGNED OFF (owner, 2026-12-08) - these are binding for Phase Two+; agents do not re-decide them:**
+
+1. **`window.hv` backend: option (a).** One API. `wm.*` compositor
+   primitives are consumed inside `modules/app/window.hv` behind
+   `display.isWayland`; the flat `window_*` host functions are deleted
+   as the class's methods migrate onto them. No shadow module.
+2. **IPC: keep the socket, shrink the surface.** `havel_eval` plus a
+   small set of external debug/integration commands. Every other
+   capability routes through the same native implementation the script
+   surface uses; duplicate command paths are deleted.
+3. **Plugin granularity.** Native-required: anything touching the scene
+   graph, output damage, input device lifecycle, or protocols. Havel-
+   migratable: `AltTab`, `Overview`, `Notifications`, `CustomLayouts`,
+   `WindowSnap`, `HotCorners`, `Scale`, `Draw`, `FPS`, `WorkspaceInfoBar`.
+   Native until Phase Three proves the adapter path:
+   `ServerDecoration`, `Wallpaper` (damage), `Gamma`, `Zoom`.
+4. **X11 scope: `window.hv` stays dual-backend.** `display.isWayland`
+   switches backends; the WM's `wm.*` module is the preferred backend
+   when present; standalone Havel apps on X11 keep the FFI path. No
+   regression for non-WM usage.
+5. **Committed size flow: both, staged.** The model subscribes to
+   commits so `Window.width` stops reading 0; the model rect is deleted
+   once the adapter path is verified. A stale-reading model never stays
+   the primary source.
+
+**Also binding:** `HavelLangStubs.cpp` is not a permanent file (already
+deleted in `38679b1`). Phase Two's first commit is the embed gate
+`test-havel-embed` (HavelEngine from an arbitrary non-Havel main,
+linking the three archives directly) - it must print `embed test PASS`
+and exit 0 before any adapter work. Verified 2026-12-09: PASSES.
+
 ---
 
 ## 9. Migration dependencies
