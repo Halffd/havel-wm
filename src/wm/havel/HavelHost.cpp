@@ -248,6 +248,220 @@ static int hf_window_at(HavelState* H, void*) {
     return HAVEL_OK;
 }
 
+// ---- wm.* dotted module adapter (signed decision (a), 2026-12-08) ----
+// The compositor-native primitives modules/app/window.hv's class Window
+// consumes behind display.isWayland. These call the SAME Server/
+// CoreWindowManager methods the flat host fns call - one native
+// implementation, two registration surfaces. The flat window_* names
+// get deleted when the class's methods migrate onto this module.
+
+// wm.list() -> array of {id, app_id, title, workspace, focused,
+// minimized, maximized, fullscreen, floating, opacity,
+// x, y, width, height} - one call for the class's info()/state()
+// families instead of N round trips.
+static int hf_wm_list(HavelState* H, void*) {
+    auto* ctx = (HavelCompositorCtx*)havel_getuserdata(H);
+    havel_pusharray(H);
+    if (ctx && ctx->server) {
+        for (Window* w : ctx->server->coreWindowManager().getAllWindows()) {
+            if (!w) continue;
+            havel_pushobject(H);
+            havel_pushinteger(H, (int64_t)w->id());      havel_setfield(H, -2, "id");
+            havel_pushstring(H, w->appId().c_str());     havel_setfield(H, -2, "app_id");
+            havel_pushstring(H, w->title().c_str());     havel_setfield(H, -2, "title");
+            havel_pushinteger(H, (int64_t)w->workspace()); havel_setfield(H, -2, "workspace");
+            havel_pushboolean(H, w->isFocused() ? 1 : 0);   havel_setfield(H, -2, "focused");
+            havel_pushboolean(H, w->isMinimized() ? 1 : 0); havel_setfield(H, -2, "minimized");
+            havel_pushboolean(H, w->isMaximized() ? 1 : 0); havel_setfield(H, -2, "maximized");
+            havel_pushboolean(H, w->isFullscreen() ? 1 : 0);havel_setfield(H, -2, "fullscreen");
+            havel_pushboolean(H, w->isFloating() ? 1 : 0);  havel_setfield(H, -2, "floating");
+            havel_pushnumber(H, (double)w->opacity());      havel_setfield(H, -2, "opacity");
+            int x = 0, y = 0, gw = 0, gh = 0;
+            if (ctx->server->windowGeometryById(w->id(), &x, &y, &gw, &gh)) {
+                havel_pushinteger(H, x);  havel_setfield(H, -2, "x");
+                havel_pushinteger(H, y);  havel_setfield(H, -2, "y");
+                havel_pushinteger(H, gw); havel_setfield(H, -2, "width");
+                havel_pushinteger(H, gh); havel_setfield(H, -2, "height");
+            } else {
+                havel_pushinteger(H, 0); havel_setfield(H, -2, "x");
+                havel_pushinteger(H, 0); havel_setfield(H, -2, "y");
+                havel_pushinteger(H, 0); havel_setfield(H, -2, "width");
+                havel_pushinteger(H, 0); havel_setfield(H, -2, "height");
+            }
+            havel_arrayappend(H, -2);
+        }
+    }
+    return HAVEL_OK;
+}
+
+// wm.state(id) -> {focused, minimized, maximized, fullscreen, floating,
+// opacity, workspace} or nil - single-window state read.
+static int hf_wm_state(HavelState* H, void*) {
+    auto* ctx = (HavelCompositorCtx*)havel_getuserdata(H);
+    int64_t id = arg_int(H, 0);
+    if (ctx && ctx->server && id >= 0) {
+        Window* w = ctx->server->coreWindowManager().getWindow((uint64_t)id);
+        if (w) {
+            havel_pushobject(H);
+            havel_pushboolean(H, w->isFocused() ? 1 : 0);   havel_setfield(H, -2, "focused");
+            havel_pushboolean(H, w->isMinimized() ? 1 : 0); havel_setfield(H, -2, "minimized");
+            havel_pushboolean(H, w->isMaximized() ? 1 : 0); havel_setfield(H, -2, "maximized");
+            havel_pushboolean(H, w->isFullscreen() ? 1 : 0);havel_setfield(H, -2, "fullscreen");
+            havel_pushboolean(H, w->isFloating() ? 1 : 0);  havel_setfield(H, -2, "floating");
+            havel_pushnumber(H, (double)w->opacity());      havel_setfield(H, -2, "opacity");
+            havel_pushinteger(H, (int64_t)w->workspace());  havel_setfield(H, -2, "workspace");
+            return HAVEL_OK;
+        }
+    }
+    havel_pushnil(H);
+    return HAVEL_OK;
+}
+
+static int hf_wm_focus(HavelState* H, void*) {
+    auto* ctx = (HavelCompositorCtx*)havel_getuserdata(H);
+    int64_t id = arg_int(H, 0);
+    if (ctx && ctx->server && id >= 0)
+        ctx->server->windowManager().focusWindow((uint64_t)id);
+    havel_pushnil(H);
+    return HAVEL_OK;
+}
+
+static int hf_wm_close(HavelState* H, void*) {
+    auto* ctx = (HavelCompositorCtx*)havel_getuserdata(H);
+    int64_t id = arg_int(H, 0);
+    if (ctx && ctx->server && id >= 0)
+        ctx->server->windowManager().closeWindow((uint64_t)id);
+    havel_pushnil(H);
+    return HAVEL_OK;
+}
+
+// wm.minimize(id, on) - the flat minimize() had no un-minimize path;
+// the class's show()/restore() need one.
+static int hf_wm_minimize(HavelState* H, void*) {
+    auto* ctx = (HavelCompositorCtx*)havel_getuserdata(H);
+    int64_t id = arg_int(H, 0);
+    int on = havel_gettop(H) >= 2 ? havel_toboolean(H, 1) : 1;
+    if (ctx && ctx->server && id >= 0) {
+        if (on) ctx->server->windowManager().minimizeWindow((uint64_t)id);
+        else    ctx->server->windowManager().restoreWindow((uint64_t)id);
+    }
+    havel_pushnil(H);
+    return HAVEL_OK;
+}
+
+// wm.maximize(id, on) - CoreWindowManager::maximizeWindow toggles; the
+// class's maximize(unmax) needs a directional primitive, so route
+// through restore for off.
+static int hf_wm_maximize(HavelState* H, void*) {
+    auto* ctx = (HavelCompositorCtx*)havel_getuserdata(H);
+    int64_t id = arg_int(H, 0);
+    int on = havel_gettop(H) >= 2 ? havel_toboolean(H, 1) : 1;
+    if (ctx && ctx->server && id >= 0) {
+        Window* w = ctx->server->coreWindowManager().getWindow((uint64_t)id);
+        if (w) {
+            if (on) {
+                if (!w->isMaximized())
+                    ctx->server->windowManager().maximizeWindow((uint64_t)id);
+            } else {
+                if (w->isMaximized())
+                    ctx->server->windowManager().restoreWindow((uint64_t)id);
+            }
+        }
+    }
+    havel_pushnil(H);
+    return HAVEL_OK;
+}
+
+static int hf_wm_restore(HavelState* H, void*) {
+    auto* ctx = (HavelCompositorCtx*)havel_getuserdata(H);
+    int64_t id = arg_int(H, 0);
+    if (ctx && ctx->server && id >= 0)
+        ctx->server->windowManager().restoreWindow((uint64_t)id);
+    havel_pushnil(H);
+    return HAVEL_OK;
+}
+
+static int hf_wm_move(HavelState* H, void*) {
+    auto* ctx = (HavelCompositorCtx*)havel_getuserdata(H);
+    int64_t id = arg_int(H, 0);
+    int64_t x = arg_int(H, 1);
+    int64_t y = arg_int(H, 2);
+    if (ctx && ctx->server && id >= 0)
+        ctx->server->windowManager().moveWindow((uint64_t)id, (int)x, (int)y);
+    havel_pushnil(H);
+    return HAVEL_OK;
+}
+
+static int hf_wm_resize(HavelState* H, void*) {
+    auto* ctx = (HavelCompositorCtx*)havel_getuserdata(H);
+    int64_t id = arg_int(H, 0);
+    int64_t w = arg_int(H, 1);
+    int64_t h = arg_int(H, 2);
+    if (ctx && ctx->server && id >= 0)
+        ctx->server->windowManager().resizeWindow((uint64_t)id, (int)w, (int)h);
+    havel_pushnil(H);
+    return HAVEL_OK;
+}
+
+static int hf_wm_set_floating(HavelState* H, void*) {
+    auto* ctx = (HavelCompositorCtx*)havel_getuserdata(H);
+    int64_t id = arg_int(H, 0);
+    int on = havel_gettop(H) >= 2 ? havel_toboolean(H, 1) : 1;
+    if (ctx && ctx->server && id >= 0)
+        ctx->server->windowManager().setFloating((uint64_t)id, on != 0);
+    havel_pushnil(H);
+    return HAVEL_OK;
+}
+
+static int hf_wm_set_opacity(HavelState* H, void*) {
+    auto* ctx = (HavelCompositorCtx*)havel_getuserdata(H);
+    int64_t id = arg_int(H, 0);
+    double alpha = havel_gettop(H) >= 2 ? havel_tonumber(H, 1) : 1.0;
+    if (ctx && ctx->server && id >= 0) {
+        bool ok = ctx->server->setWindowOpacityById((uint64_t)id, (float)alpha);
+        havel_pushboolean(H, ok ? 1 : 0);
+        return HAVEL_OK;
+    }
+    havel_pushboolean(H, 0);
+    return HAVEL_OK;
+}
+
+static int hf_wm_set_fullscreen(HavelState* H, void*) {
+    auto* ctx = (HavelCompositorCtx*)havel_getuserdata(H);
+    int64_t id = arg_int(H, 0);
+    int on = havel_gettop(H) >= 2 ? havel_toboolean(H, 1) : 1;
+    if (ctx && ctx->server && id >= 0) {
+        bool ok = ctx->server->setWindowFullscreenById((uint64_t)id, on != 0);
+        havel_pushboolean(H, ok ? 1 : 0);
+        return HAVEL_OK;
+    }
+    havel_pushboolean(H, 0);
+    return HAVEL_OK;
+}
+
+static int hf_wm_set_always_on_top(HavelState* H, void*) {
+    auto* ctx = (HavelCompositorCtx*)havel_getuserdata(H);
+    int64_t id = arg_int(H, 0);
+    int on = havel_gettop(H) >= 2 ? havel_toboolean(H, 1) : 1;
+    if (ctx && ctx->server && id >= 0) {
+        bool ok = ctx->server->setWindowAlwaysOnTopById((uint64_t)id, on != 0);
+        havel_pushboolean(H, ok ? 1 : 0);
+        return HAVEL_OK;
+    }
+    havel_pushboolean(H, 0);
+    return HAVEL_OK;
+}
+
+static int hf_wm_move_to_workspace(HavelState* H, void*) {
+    auto* ctx = (HavelCompositorCtx*)havel_getuserdata(H);
+    int64_t id = arg_int(H, 0);
+    int64_t ws = arg_int(H, 1);
+    if (ctx && ctx->server && id >= 0 && ws >= 0)
+        ctx->server->moveWindowToWorkspaceById((uint64_t)id, (uint32_t)ws);
+    havel_pushnil(H);
+    return HAVEL_OK;
+}
+
 // window_geometry(id) -> {x, y, width, height} or nil.
 static int hf_window_geometry(HavelState* H, void*) {
     auto* ctx = (HavelCompositorCtx*)havel_getuserdata(H);
@@ -1461,6 +1675,32 @@ void HavelHost::registerHostFunctions() {
     // normalizes the syntax sugar into the same mods+keysym form.
     havel_pushcfunction_with_ctx(m_H, hf_keybind, nullptr, "hotkey.register");
     havel_pop(m_H, 1);
+
+    // ---- wm.* dotted module adapter (signed decision (a)) ----
+    // modules/app/window.hv's class Window calls these on Wayland; the
+    // flat window_* names above remain until the class migrates off
+    // them, then get deleted (no parallel behavior - same Server paths).
+    struct WmFn { int (*fn)(HavelState*, void*); const char* name; };
+    const WmFn wmFns[] = {
+        {hf_wm_list,             "wm.list"},
+        {hf_wm_state,            "wm.state"},
+        {hf_wm_focus,            "wm.focus"},
+        {hf_wm_close,            "wm.close"},
+        {hf_wm_minimize,         "wm.minimize"},
+        {hf_wm_maximize,         "wm.maximize"},
+        {hf_wm_restore,          "wm.restore"},
+        {hf_wm_move,             "wm.move"},
+        {hf_wm_resize,           "wm.resize"},
+        {hf_wm_set_floating,     "wm.setFloating"},
+        {hf_wm_set_opacity,      "wm.setOpacity"},
+        {hf_wm_set_fullscreen,   "wm.setFullscreen"},
+        {hf_wm_set_always_on_top,"wm.setAlwaysOnTop"},
+        {hf_wm_move_to_workspace,"wm.moveToWorkspace"},
+    };
+    for (const WmFn& f : wmFns) {
+        havel_pushcfunction_with_ctx(m_H, f.fn, nullptr, f.name);
+        havel_pop(m_H, 1);
+    }
 }
 
 HavelHost::CallbackHandle HavelHost::storeCallback(int idx) {
