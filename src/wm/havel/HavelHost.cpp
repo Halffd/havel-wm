@@ -1249,13 +1249,10 @@ static int hf_keybind(HavelState* H, void*) {
         return HAVEL_OK;
     }
 
-    // Store the closure as a global so the KeybindingManager callback can
-    // retrieve + call it later: pushvalue duplicates the arg, setglobal
-    // stores the duplicate (and pops it).
+    // Store the pinned closure and track it for reload commit/rollback.
     HavelHost* host = ctx->server->havelHost();
-    std::string global = "havel_cb_" + std::to_string(++host->m_nextCallbackId);
-    havel_pushvalue(H, 1);
-    havel_setglobal(H, global.c_str());
+    auto callback = host->storeCallback(1);
+    const std::string global = callback.global;
 
     HavelState* HH = host->state();
     bool ok = ctx->server->registerHavelKeybinding(mods, keysym,
@@ -1270,8 +1267,7 @@ static int hf_keybind(HavelState* H, void*) {
             }
         });
     if (!ok) {
-        havel_pushnil(H);
-        havel_setglobal(H, global.c_str());
+        host->discardCallback(callback);
     }
 
     havel_pushboolean(H, ok ? 1 : 0);
@@ -1465,6 +1461,45 @@ void HavelHost::registerHostFunctions() {
     // normalizes the syntax sugar into the same mods+keysym form.
     havel_pushcfunction_with_ctx(m_H, hf_keybind, nullptr, "hotkey.register");
     havel_pop(m_H, 1);
+}
+
+HavelHost::CallbackHandle HavelHost::storeCallback(int idx) {
+    CallbackHandle handle{++m_nextCallbackId,
+                          "havel_cb_" + std::to_string(m_nextCallbackId)};
+    havel_pushvalue(m_H, idx);
+    havel_setglobal(m_H, handle.global.c_str());
+    m_callbackGlobals[handle.id] = handle.global;
+    return handle;
+}
+
+void HavelHost::releaseCallback(uint64_t id) {
+    auto it = m_callbackGlobals.find(id);
+    if (it == m_callbackGlobals.end()) return;
+    if (m_H) {
+        // The C API has no delete-global operation. Replacing the value with
+        // nil releases the pinned closure while keeping the name reserved.
+        havel_pushnil(m_H);
+        havel_setglobal(m_H, it->second.c_str());
+    }
+    m_callbackGlobals.erase(it);
+}
+
+void HavelHost::discardCallback(CallbackHandle handle) {
+    releaseCallback(handle.id);
+}
+
+void HavelHost::commitCallbackReload(CallbackCheckpoint checkpoint) {
+    while (!m_callbackGlobals.empty() &&
+           m_callbackGlobals.begin()->first <= checkpoint) {
+        releaseCallback(m_callbackGlobals.begin()->first);
+    }
+}
+
+void HavelHost::rollbackCallbackReload(CallbackCheckpoint checkpoint) {
+    while (!m_callbackGlobals.empty() &&
+           m_callbackGlobals.rbegin()->first > checkpoint) {
+        releaseCallback(m_callbackGlobals.rbegin()->first);
+    }
 }
 
 bool HavelHost::runFile(const std::string& path) {

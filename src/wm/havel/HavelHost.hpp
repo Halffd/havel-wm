@@ -1,5 +1,7 @@
 #pragma once
 
+#include <cstdint>
+#include <map>
 #include <memory>
 #include <string>
 #include <vector>
@@ -88,10 +90,20 @@ public:
     bool isInitialized() const { return m_initialized; }
     const std::string& lastError() const { return m_lastError; }
 
-    // Raw state access (used by the keybind host function to store and
-    // later invoke Havel closures). The host owns the state.
+    // Raw state access (used by the keybind host function to invoke closures).
     HavelState* state() { return m_H; }
-    int m_nextCallbackId = 0;
+
+    struct CallbackHandle {
+        uint64_t id;
+        std::string global;
+    };
+    using CallbackCheckpoint = uint64_t;
+
+    CallbackHandle storeCallback(int idx);
+    void discardCallback(CallbackHandle handle);
+    CallbackCheckpoint callbackCheckpoint() const { return m_nextCallbackId; }
+    void commitCallbackReload(CallbackCheckpoint checkpoint);
+    void rollbackCallbackReload(CallbackCheckpoint checkpoint);
 
 private:
     Server* m_server = nullptr;
@@ -99,6 +111,9 @@ private:
     std::unique_ptr<HavelCompositorCtx> m_context;
     bool m_initialized = false;
     std::string m_lastError;
+    uint64_t m_nextCallbackId = 0;
+    std::map<uint64_t, std::string> m_callbackGlobals;
 
+    void releaseCallback(uint64_t id);
     void registerHostFunctions();
 };

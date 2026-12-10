@@ -3238,10 +3238,12 @@ std::string Server::reloadHavelConfig() {
     std::string path = std::string(home) + "/.config/havel-wm/config.hv";
     if (access(path.c_str(), R_OK) != 0) return "no config at " + path;
 
+    auto callbackCheckpoint = m_havelHost->callbackCheckpoint();
     std::vector<Keybinding> saved;
     m_keybindingManager.unregisterByPrefixSave("havel:", &saved);
     if (!m_havelHost->runFile(path)) {
         std::string err = m_havelHost->lastError();
+        m_havelHost->rollbackCallbackReload(callbackCheckpoint);
         // The partially-executed config may have registered some of its
         // own "havel:" bindings already. Drop everything the script
         // namespace owns before restoring, or registerKeybinding's
@@ -3254,6 +3256,7 @@ std::string Server::reloadHavelConfig() {
         LOG_WARN("[Havel] reload failed, %zu binding(s) restored", saved.size());
         return err;
     }
+    m_havelHost->commitCallbackReload(callbackCheckpoint);
     return "";
 #else
     return "built without the havel embed";
