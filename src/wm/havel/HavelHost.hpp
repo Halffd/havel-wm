@@ -10,6 +10,11 @@
 // header only needs the forward declaration. HavelState comes from the
 // havel-lang C API (havel.h).
 namespace havel { class Server; }
+namespace havel::compiler {
+class VM;
+class EventQueue;
+class ExecutionEngine;
+}
 struct HavelCompositorCtx;
 struct HavelState;
 using havel::Server;
@@ -93,13 +98,18 @@ public:
     // Raw state access (used by the keybind host function to invoke closures).
     HavelState* state() { return m_H; }
 
+    havel::compiler::VM* vm() { return m_vm; }
+    void executeFrame();
+
     struct CallbackHandle {
-        uint64_t id;
-        std::string global;
+        uint64_t id = 0;
+        uint64_t callbackId = 0;
+        uint32_t goroutineId = 0;
+        std::string alias;
     };
     using CallbackCheckpoint = uint64_t;
 
-    CallbackHandle storeCallback(int idx);
+    CallbackHandle storeCallback(int idx, const std::string& alias);
     void discardCallback(CallbackHandle handle);
     CallbackCheckpoint callbackCheckpoint() const { return m_nextCallbackId; }
     void commitCallbackReload(CallbackCheckpoint checkpoint);
@@ -108,11 +118,14 @@ public:
 private:
     Server* m_server = nullptr;
     HavelState* m_H = nullptr;
+    havel::compiler::VM* m_vm = nullptr;
     std::unique_ptr<HavelCompositorCtx> m_context;
+    std::unique_ptr<havel::compiler::EventQueue> m_eventQueue;
+    std::unique_ptr<havel::compiler::ExecutionEngine> m_executionEngine;
     bool m_initialized = false;
     std::string m_lastError;
     uint64_t m_nextCallbackId = 0;
-    std::map<uint64_t, std::string> m_callbackGlobals;
+    std::map<uint64_t, CallbackHandle> m_callbacks;
 
     void releaseCallback(uint64_t id);
     void registerHostFunctions();

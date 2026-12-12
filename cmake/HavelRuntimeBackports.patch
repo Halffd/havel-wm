@@ -1,0 +1,142 @@
+diff --git a/src/havel-lang/capi/havel_state.cpp b/src/havel-lang/capi/havel_state.cpp
+index 10e0b065..fdf49bc3 100644
+--- a/src/havel-lang/capi/havel_state.cpp
++++ b/src/havel-lang/capi/havel_state.cpp
+@@ -1,5 +1,6 @@
+ // havel_state.cpp - C API state management
+ #include "havel.h"
++#include "havel_cpp.hpp"
+ #include "../compiler/vm/ModuleCompilerHook.hpp"
+ #include "../compiler/vm/VM.hpp"
+ #include "core/Value.hpp"
+@@ -12,6 +13,7 @@
+ #include <cstring>
+ #include <cstdio>
+ #include <cstdarg>
++#include <array>
+ #include <memory>
+ #include <vector>
+ #include <string>
+@@ -55,6 +57,24 @@ void havel_close(HavelState* H) {
+     if (H) delete H;
+ }
+ 
++havel::compiler::VM* havel_cpp_vm(HavelState* H) {
++    return H && H->vm ? H->vm.get() : nullptr;
++}
++
++uint64_t havel_cpp_register_callback(HavelState* H, int idx) {
++    if (!H || !H->vm) return 0;
++    int top = havel_gettop(H);
++    int i = idx >= 0 ? idx : top + idx;
++    if (i < 0 || i >= top) return 0;
++    if (havel_pin_callable(H, idx) != HAVEL_OK) return 0;
++    try {
++        return H->vm->registerCallback(H->stack[i]);
++    } catch (const std::exception& e) {
++        H->last_error = e.what();
++        return 0;
++    }
++}
++
+ void* havel_getuserdata(HavelState* H) {
+     return H ? H->user_data : nullptr;
+ }
+@@ -318,11 +338,16 @@ int64_t havel_tointeger(HavelState* H, int idx) {
+ }
+ 
+ const char* havel_tostring(HavelState* H, int idx) {
+-    static std::string buf;
++    // Host functions convert several arguments before copying them. One
++    // shared string invalidates earlier results when the next assignment
++    // frees its capacity, so rotate independent thread-local buffers.
++    static thread_local std::array<std::string, 16> buffers;
++    static thread_local size_t next_buffer = 0;
+     int t = havel_gettop(H);
+     int i = idx >= 0 ? idx : t + idx;
+     if (i < 0 || i >= t) return "";
+     const auto& v = H->stack[i];
++    auto& buf = buffers[next_buffer++ % buffers.size()];
+     if (H->vm) {
+         // Authoritative resolver for both VM id kinds (chunk-table
+         // StringValId, heap StringId). H->strings must not be consulted
+@@ -372,6 +397,13 @@ size_t havel_rawlen(HavelState* H, int idx) {
+ }
+ 
+ void havel_getglobal(HavelState* H, const char* name) {
++    if (H && H->vm) {
++        auto it = H->vm->globals.find(name);
++        if (it != H->vm->globals.end()) {
++            H->stack.push_back(it->second);
++            return;
++        }
++    }
+     auto it = H->globals.find(name);
+     if (it != H->globals.end()) {
+         H->stack.push_back(it->second);
+diff --git a/src/havel-lang/compiler/vm/VM.cpp b/src/havel-lang/compiler/vm/VM.cpp
+index 51e3f910..921ea641 100644
+--- a/src/havel-lang/compiler/vm/VM.cpp
++++ b/src/havel-lang/compiler/vm/VM.cpp
+@@ -673,7 +673,10 @@ Value VM::execute(const BytecodeChunk &chunk, const std::string &function_name,
+     auto *g = new Scheduler::Goroutine(scheduler_->nextGoroutineId(), "main-script",
+                                        FiberPriority::NORMAL);
+     main_script_goroutine_id_ = g->id;
+-    g->callable = Value::makeFunctionObjId(entry_index);
++    // The entry must carry its chunk: a persistent callback may run first
++    // and change current_chunk before this main script is picked. A bare
++    // FunctionObjId would then resolve the new script against the old chunk.
++    g->callable = pinCallableAsClosure(Value::makeFunctionObjId(entry_index));
+     g->function_id = entry_index;
+     g->state = Scheduler::GoroutineState::Created;
+     g->fiber = new Fiber(g->id, entry_index, 0, "main-script");
+diff --git a/src/havel-lang/runtime/execution/ExecutionEngine.cpp b/src/havel-lang/runtime/execution/ExecutionEngine.cpp
+index 094c6ec8..872442bb 100644
+--- a/src/havel-lang/runtime/execution/ExecutionEngine.cpp
++++ b/src/havel-lang/runtime/execution/ExecutionEngine.cpp
+@@ -496,8 +496,23 @@ void ExecutionEngine::handleSuspended(Scheduler::Goroutine* g) {
+     if (debug_mode_) {
+         std::cerr << "[ExecutionEngine] Goroutine suspended, waiting for external event\n";
+     }
+-  // Goroutine is already marked SUSPENDED by the suspension operation
+-  // EventQueue will unpark it when the waiting condition is met
++  // A persistent hotkey that drains with no external wait reason must re-arm
++  // for its next trigger, matching HavelEngine::processGoroutines. Leaving it
++  // in Suspended+None makes every later wake set a flag that never runs.
++  if (g && g->persistent &&
++      g->suspension_reason.load(std::memory_order_acquire) ==
++          Scheduler::SuspensionReason::None) {
++    g->state = Scheduler::GoroutineState::Suspended;
++    g->suspension_reason.store(Scheduler::SuspensionReason::HotkeyWait,
++                               std::memory_order_release);
++    if (g->fiber) {
++      g->fiber->state = FiberState::SUSPENDED;
++      g->fiber->suspended_reason = SuspensionReason::HOTKEY_WAIT;
++    }
++    if (scheduler_->current() == g) {
++      scheduler_->clearCurrent();
++    }
++  }
+ }
+ 
+ void ExecutionEngine::handleReturned(Scheduler::Goroutine* g, Value result) {
+diff --git a/src/havel-lang/capi/havel_cpp.hpp b/src/havel-lang/capi/havel_cpp.hpp
+new file mode 100644
+index 00000000..e40dc7c9
+--- /dev/null
++++ b/src/havel-lang/capi/havel_cpp.hpp
+@@ -0,0 +1,14 @@
++#pragma once
++
++#include "havel.h"
++#include <cstdint>
++
++// C++ embedding access to the VM already owned by HavelState. This keeps
++// scheduler and callback lifetime in the existing C++ runtime instead of
++// recreating them through synthetic C API globals.
++namespace havel::compiler {
++class VM;
++}
++
++havel::compiler::VM* havel_cpp_vm(HavelState* H);
++uint64_t havel_cpp_register_callback(HavelState* H, int idx);

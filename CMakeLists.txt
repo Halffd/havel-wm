@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.16)
 project(havel-wm C CXX)
 
-set(CMAKE_CXX_STANDARD 17)
+set(CMAKE_CXX_STANDARD 23)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
 # Find required packages
@@ -514,7 +514,7 @@ if(ENABLE_HAVEL_LANG)
                 -DHAVEL_FETCH_REPOSITORY=${HAVEL_DEPENDENCY_REPOSITORY}
                 -DHAVEL_FETCH_COMMIT=${HAVEL_DEPENDENCY_COMMIT}
                 -DHAVEL_FETCH_SOURCE_DIR=${_havel_dep_source}
-                -DHAVEL_FETCH_PATCH=${CMAKE_CURRENT_SOURCE_DIR}/cmake/HavelCapiStringLifetime.patch
+                -DHAVEL_FETCH_PATCH=${CMAKE_CURRENT_SOURCE_DIR}/cmake/HavelRuntimeBackports.patch
                 -P "${CMAKE_CURRENT_SOURCE_DIR}/cmake/FetchHavel.cmake"
             UPDATE_COMMAND ""
             SOURCE_DIR "${_havel_dep_source}"
@@ -690,6 +690,9 @@ if(HAVEL_EMBED_AVAILABLE)
     endif()
     target_include_directories(${PROJECT_NAME} PRIVATE
         "${HAVEL_CAPI_INCLUDE_DIR}"
+        "${_havel_source_dir}/src"
+        "${_havel_source_dir}/src/include"
+        "${_havel_source_dir}/src/havel-lang"
     )
     # The fetched dependency builds its archives at build time: the
     # compositor waits for them before it links.

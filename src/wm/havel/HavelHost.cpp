@@ -6,6 +6,9 @@
 #include <wm/plugins/PluginConfig.hpp>
 #include <Logger.h>
 #include <havel.h>
+#include <havel_cpp.hpp>
+#include <havel-lang/runtime/concurrency/Scheduler.hpp>
+#include <havel-lang/runtime/execution/ExecutionEngine.hpp>
 #include <cstdio>
 #include <cstring>
 #include <cstdlib>
@@ -52,6 +55,18 @@ static const char* arg_str(HavelState* H, int idx) {
 static bool arg_is_number(HavelState* H, int idx) {
     int type = havel_type(H, idx);
     return type == HAVEL_TINT || type == HAVEL_TFLOAT || type == HAVEL_TNUMBER;
+}
+
+static void cleanupScriptGoroutines(bool failed) {
+    auto& scheduler = havel::compiler::Scheduler::instance();
+    if (failed) {
+        std::vector<havel::compiler::Scheduler::Goroutine*> scripts;
+        scheduler.forEachGoroutine([&](havel::compiler::Scheduler::Goroutine* g) {
+            if (!g->persistent) scripts.push_back(g);
+        });
+        for (auto* g : scripts) scheduler.markGoroutineDone(g);
+    }
+    scheduler.cleanupDoneGoroutines();
 }
 
 // ---------------------------------------------------------------------------
@@ -1450,35 +1465,30 @@ static int hf_keybind(HavelState* H, void*) {
         return HAVEL_OK;
     }
 
-    // Pin the callable to its owning chunk BEFORE storing it: a raw
-    // FUNCTION_OBJ_ID is a chunk-relative index, and it re-resolves
-    // against whatever chunk is current when the keybinding fires. A
-    // havel_run snippet calling io.injectKey replaced the main chunk and
-    // made the stored "closure" resolve into the snippet itself - 139
-    // re-triggers, zero closure logs (observed live). pinCallableAsClosure
-    // rewrites the stack slot into a closure carrying its own chunk ref.
-    if (havel_pin_callable(H, 1) != HAVEL_OK) {
-        LOG_WARN("[Havel] keybind: argument is not a pin-able callable");
+    HavelHost* host = ctx->server->havelHost();
+    auto callback = host->storeCallback(1, spec);
+    if (callback.id == 0) {
+        LOG_WARN("[Havel] keybind: could not create persistent callback");
         havel_pushboolean(H, 0);
         return HAVEL_OK;
     }
 
-    // Store the pinned closure and track it for reload commit/rollback.
-    HavelHost* host = ctx->server->havelHost();
-    auto callback = host->storeCallback(1);
-    const std::string global = callback.global;
-
-    HavelState* HH = host->state();
+    auto* vm = host->vm();
+    uint32_t gid = callback.goroutineId;
     bool ok = ctx->server->registerHavelKeybinding(mods, keysym,
         ("havel:" + std::string(spec)).c_str(),
-        [HH, global]() {
-            if (!HH) return;
-            havel_getglobal(HH, global.c_str());
-            if (havel_pcall(HH, 0, 0, 0) != HAVEL_OK) {
-                const char* error = havel_errmsg(HH);
-                LOG_ERROR("[Havel] keybinding callback failed: %s",
-                          error ? error : "unknown error");
-            }
+        [vm, gid]() {
+            if (!vm || !vm->getScheduler()) return;
+            auto* scheduler = vm->getScheduler();
+            auto wake = [scheduler, gid]() {
+                if (scheduler->isHotkeyPending(gid)) return;
+                if (auto* g = scheduler->get(gid)) {
+                    scheduler->wakeHotkey(g, {}, "compositor");
+                }
+            };
+            if (scheduler->isVMThread()) wake();
+            else scheduler->deferToVM(std::move(wake));
+            scheduler->notifyWakeup();
         });
     if (!ok) {
         host->discardCallback(callback);
@@ -1495,6 +1505,9 @@ static int hf_keybind(HavelState* H, void*) {
 HavelHost::HavelHost() = default;
 
 HavelHost::~HavelHost() {
+    m_executionEngine.reset();
+    m_eventQueue.reset();
+    m_vm = nullptr;
     if (m_H) {
         havel_close(m_H);
         m_H = nullptr;
@@ -1511,6 +1524,21 @@ bool HavelHost::init(Server* server) {
         return false;
     }
 
+    m_vm = havel_cpp_vm(m_H);
+    if (!m_vm) {
+        m_lastError = "Havel C++ VM bridge unavailable";
+        havel_close(m_H);
+        m_H = nullptr;
+        return false;
+    }
+    auto& scheduler = compiler::Scheduler::instance();
+    m_vm->setScheduler(&scheduler);
+    scheduler.start();
+    m_eventQueue = std::make_unique<compiler::EventQueue>();
+    m_executionEngine = std::make_unique<compiler::ExecutionEngine>(
+        m_vm, &scheduler, m_eventQueue.get());
+    m_executionEngine->setScriptReady(true);
+
     m_context = std::make_unique<HavelCompositorCtx>(HavelCompositorCtx{server});
     havel_setuserdata(m_H, m_context.get());
 
@@ -1525,6 +1553,10 @@ bool HavelHost::init(Server* server) {
     m_initialized = true;
     LOG_INFO("[Havel] Language embedded (%s)", havel_version());
     return true;
+}
+
+void HavelHost::executeFrame() {
+    if (m_executionEngine) m_executionEngine->executeFrame();
 }
 
 void HavelHost::registerHostFunctions() {
@@ -1703,25 +1735,36 @@ void HavelHost::registerHostFunctions() {
     }
 }
 
-HavelHost::CallbackHandle HavelHost::storeCallback(int idx) {
-    CallbackHandle handle{++m_nextCallbackId,
-                          "havel_cb_" + std::to_string(m_nextCallbackId)};
-    havel_pushvalue(m_H, idx);
-    havel_setglobal(m_H, handle.global.c_str());
-    m_callbackGlobals[handle.id] = handle.global;
+HavelHost::CallbackHandle HavelHost::storeCallback(int idx,
+                                                   const std::string& alias) {
+    CallbackHandle handle;
+    handle.id = ++m_nextCallbackId;
+    handle.alias = alias + "#" + std::to_string(handle.id);
+    handle.callbackId = havel_cpp_register_callback(m_H, idx);
+    if (handle.callbackId == 0) return {};
+
+    handle.goroutineId = m_vm->createPersistentHotkeyCallback(
+        handle.callbackId, compiler::FiberPriority::HOTKEY, {},
+        compiler::HotkeyPolicy::Drop, handle.alias);
+    if (handle.goroutineId == 0) {
+        m_vm->releaseCallback(handle.callbackId);
+        return {};
+    }
+    m_callbacks[handle.id] = handle;
     return handle;
 }
 
 void HavelHost::releaseCallback(uint64_t id) {
-    auto it = m_callbackGlobals.find(id);
-    if (it == m_callbackGlobals.end()) return;
-    if (m_H) {
-        // The C API has no delete-global operation. Replacing the value with
-        // nil releases the pinned closure while keeping the name reserved.
-        havel_pushnil(m_H);
-        havel_setglobal(m_H, it->second.c_str());
+    auto it = m_callbacks.find(id);
+    if (it == m_callbacks.end()) return;
+    const auto handle = it->second;
+    m_callbacks.erase(it);
+    if (m_vm) {
+        m_vm->releaseCallback(handle.callbackId);
+        if (handle.goroutineId != 0 && m_vm->getScheduler()) {
+            m_vm->getScheduler()->removeHotkeyByAlias(handle.alias);
+        }
     }
-    m_callbackGlobals.erase(it);
 }
 
 void HavelHost::discardCallback(CallbackHandle handle) {
@@ -1729,16 +1772,14 @@ void HavelHost::discardCallback(CallbackHandle handle) {
 }
 
 void HavelHost::commitCallbackReload(CallbackCheckpoint checkpoint) {
-    while (!m_callbackGlobals.empty() &&
-           m_callbackGlobals.begin()->first <= checkpoint) {
-        releaseCallback(m_callbackGlobals.begin()->first);
+    while (!m_callbacks.empty() && m_callbacks.begin()->first <= checkpoint) {
+        releaseCallback(m_callbacks.begin()->first);
     }
 }
 
 void HavelHost::rollbackCallbackReload(CallbackCheckpoint checkpoint) {
-    while (!m_callbackGlobals.empty() &&
-           m_callbackGlobals.rbegin()->first > checkpoint) {
-        releaseCallback(m_callbackGlobals.rbegin()->first);
+    while (!m_callbacks.empty() && m_callbacks.rbegin()->first > checkpoint) {
+        releaseCallback(m_callbacks.rbegin()->first);
     }
 }
 
@@ -1751,6 +1792,7 @@ bool HavelHost::runFile(const std::string& path) {
     // the chunk, leaving its return value on the stack. No havel_call
     // here - the stack top is a value, not a function.
     int status = havel_loadfile(m_H, path.c_str());
+    cleanupScriptGoroutines(status != HAVEL_OK);
     if (status != HAVEL_OK) {
         m_lastError = havel_errmsg(m_H) ? havel_errmsg(m_H) : "load failed";
         LOG_ERROR("[Havel] Failed to load %s: %s", path.c_str(), m_lastError.c_str());
@@ -1780,6 +1822,7 @@ bool HavelHost::runString(const std::string& source, const std::string& name) {
     // so triggers that fire after the snippet resolve in the pinned chunk.
     void* pin = havel_pin_main_chunk(m_H);
     int status = havel_loadstring(m_H, source.c_str(), name.c_str());
+    cleanupScriptGoroutines(status != HAVEL_OK);
     if (status != HAVEL_OK) {
         havel_restore_chunk(m_H, pin);
         m_lastError = havel_errmsg(m_H) ? havel_errmsg(m_H) : "load failed";
@@ -1868,6 +1911,7 @@ bool HavelHost::evalString(const std::string& source, std::string* result,
     if (result) result->clear();
     void* pin = havel_pin_main_chunk(m_H);
     int status = havel_loadstring(m_H, source.c_str(), name.c_str());
+    cleanupScriptGoroutines(status != HAVEL_OK);
     if (status != HAVEL_OK) {
         havel_restore_chunk(m_H, pin);
         m_lastError = havel_errmsg(m_H) ? havel_errmsg(m_H) : "load failed";

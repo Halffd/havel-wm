@@ -108,6 +108,9 @@ void havel_cpp_server_init_text_input(struct havel_cpp_server* server, struct wl
 void havel_cpp_process_ipc_events(struct havel_cpp_server* server) {
     if (!server) return;
     server->server->processIPCEvents();
+#ifdef HAVE_HAVEL_LANG
+    server->server->processHavelEvents();
+#endif
 }
 
 // Current IPC fds (listen socket first, then connected clients) so the

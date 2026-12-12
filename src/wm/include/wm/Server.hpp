@@ -368,6 +368,9 @@ public:
     void stopIPCServer();
     bool isIPCServerRunning() const;
     void processIPCEvents();
+#ifdef HAVE_HAVEL_LANG
+    void processHavelEvents();
+#endif
 
     // IPC socket fds (listen fd first, then clients) for event-loop
     // registration in the wlr bridge - fd sources are the reliable IPC

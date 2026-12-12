@@ -3195,6 +3195,12 @@ void Server::processIPCEvents() {
     }
 }
 
+#ifdef HAVE_HAVEL_LANG
+void Server::processHavelEvents() {
+    if (m_havelHost) m_havelHost->executeFrame();
+}
+#endif
+
 int Server::collectIpcFds(int* out, int max) {
     if (!m_ipcServer) return 0;
     return static_cast<int>(m_ipcServer->collectIpcFds(out, static_cast<size_t>(max)));
