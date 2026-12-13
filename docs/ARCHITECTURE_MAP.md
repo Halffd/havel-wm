@@ -1,315 +1,263 @@
-# havel-wm — Phase Zero: Architecture Recovery Map
+# havel-wm — Phase Zero architecture recovery map
 
-Status: DRAFT for approval. Evidence from reading the actual
-implementations (monorepo `src/havel-lang/`, `modules/`, `src/host/`;
-WM `src/`, `wlr_bridge.c`), not from names or docs.
+Status: **DRAFT for owner approval, refreshed 2026-12-13**. No feature or
+architectural migration is authorized by this document before that approval.
 
-Owner decision required before Phase One architectural work begins —
-the open questions are collected in §8.
+Evidence baseline: havel-wm `f3410c6`, Havel `1e6be3a964`, plus the current
+uncommitted module-search/native-plugin loading changes in `CMakeLists.txt`,
+`Server.cpp`, and `HavelHost.cpp`. Those uncommitted changes are inventoried but
+**not verified**. Source and test implementations were inspected; historical
+runtime results are labeled as such and are not current passes.
 
----
+## 1. Established decisions and evidence states
 
-## 1. Existing Havel capabilities (verified)
+### Binding owner decisions
 
-### 1.1 Runtime and execution
+1. **One Window API.** `modules/app/window.hv` keeps its public API and X11
+   backend. Inside havel-wm it uses `wm.*` primitives behind backend detection;
+   flat window functions are removed only as methods migrate. No shadow module.
+2. **IPC keeps the socket and shrinks.** `havel_eval` plus a small external
+   debug/integration surface remains. Duplicate command implementations are
+   removed; IPC and scripts use the same native operations.
+3. **Plugin granularity.** Scene graph, output damage, input-device lifecycle,
+   and protocols stay native. `AltTab`, `Overview`, `Notifications`,
+   `CustomLayouts`, `WindowSnap`, `HotCorners`, `Scale`, `Draw`, `FPS`, and
+   `WorkspaceInfoBar` are Havel-migratable. `ServerDecoration` is native;
+   `Wallpaper`, `Gamma`, and `Zoom` stay native until their adapter paths exist.
+4. **Window remains dual-backend.** Standalone X11 FFI use must not regress.
+5. **Committed size is staged.** Native commits first update the model; the
+   duplicate model rectangle is removed only after adapter verification.
+6. **The runtime is reused, not replaced.** `df3ea6b` connects the embedded VM
+   to Havel's `Scheduler`, `EventQueue`, and `ExecutionEngine`; persistent
+   hotkey goroutines replace synthetic C-API callback globals. Main-entry
+   callables carry their owning chunk (`1e6be3a964`).
 
-| Capability | Where | Evidence |
-|---|---|---|
-| Full engine with modules/scheduler/JIT | `src/havel-lang/runtime/HavelEngine.hpp` (`HavelEngine`, `initializeMinimal/Full`, `execute`, `executeBytecode`, `vm()`, `modules()`) | havel's own app (`src/Havel.cpp:156-174`) uses `HavelEngine` directly |
-| VM with host functions, GC, tiering | `compiler/vm/VM.hpp` (`registerHostFunction`, `setModuleNamespace`, `makeRoot`, `getHostObjectField`) | Used by every bridge |
-| Host module registry | `runtime/HostContext.hpp:163` (`HostModule { name, functions }`), `compiler/runtime/HostBridge.hpp` (`registerModule`) | 24 bridges in `src/host/module/bridges/` |
-| Dotted namespace publishing | `system_object_initializer` + `setModuleNamespace` + `setHostObjectField` | `SystemBridge.cpp:19-75` (merge-or-create pattern) |
-| Scheduler (fibers, no OS threads) | `runtime/concurrency/Scheduler.hpp` — hotkey/normal/background classes, Drop/Replace/Queue/Coalesce policies | `vm->setScheduler(&Scheduler::instance())` in HavelEngine |
-| EventQueue | `compiler/runtime/EventQueue.hpp` — `push`, `onEvent`, worker pool, `ASYNC_HOST_COMPLETE` | Thread-safe; events wake parked goroutines |
-| `when`/`on`/modes/dynamic hotkeys | `modules/lang/ast.hv` — `WhenBlock`, `OnModeStatement`, `OffModeStatement`, `OnComboStatement`, `OnKeyDown/UpStatement`, `OnMessageStatement`, `OnReloadStatement`, `OnStartStatement`, `ModeDefinition`, `ConfigBlock`, `ConfigSection` | Compiled by the self-hosted pipeline (`modules/lang/`) |
-| Hotkey arrow syntax | `F1 => ...`, `^+V => { ... }`, `Enter when mode gaming && title "genshin" => sequence { ... }` | `scripts/apps/example.hv` (canonical) |
-| Config/State persistence | `config.get/set/save` bridge; `modules/std/config.hv` (TOML-backed wrapper with defaults, autosave, sections) | Canonical app: `config { file: "...", defaults: { ... } }` |
-| UI module | `modules/ui/` (ui, components, css, style, events, markup) + `gui.*` bridge functions (`gui.window/menu/input/choice/message/onKey/image/button`) | Canonical app lock-screen example |
-| Testing | `scripts/tests/`, `*.hv.test`, module `testmod/`, `test_builtins/` | Havel's own conventions |
+### States used below
 
-### 1.2 The `window` module (the critical reuse case)
+- **Established:** implementation or an explicit owner decision exists.
+- **Discovery required:** source/tests must be inspected or runtime behavior
+  measured before choosing an implementation.
+- **Unresolved:** a genuine owner-level contract decision remains.
+- Historical/user-reported defects are not described as reproduced today.
 
-`modules/app/window.hv` — a full OOP window API:
+## 2. Existing Havel capabilities
 
-- `class Window` with ~60 methods: `valid, title, className, class, pid,
-  exe, cmdline, type, role, transient, desktop, geometry, pos, size,
-  setSize, screenPos, frameExtents, state(s), isMinimized/Maximized/
-  Fullscreen/Hidden/Above/Below, decorated, focusable, exists, info,
-  activate, raise, lower, close, kill, minimize, maximize, restore,
-  hide, show, move, resize, moveResize, center, moveToCorner,
-  moveToMonitor, moveMonitor(Next/Prev), min, unmin, max/unmax/toggleMax,
-  sticky, isSticky, shade, isShaded, skipTaskbar, skipPager …`
-- `class Desktop` (`switchTo`)
-- module-level `active, activeId, list, find, findByTitle, findByClass,
-  findByPid, findBySpec, findAllBySpec, activate, close, minimize,
-  maximize, focus …`
-- **Backend:** FFI to libX11 (`modules/app/x11.hv`) + EWMH via
-  `shell.exec`/xprop — it is X11-only today.
-
-### 1.3 Key architectural fact
-
-The Havel `window` module already defines the user-facing window
-object model, but drives it through X11 FFI. On Wayland the same
-module's methods must be backed by the **compositor's own state**
-instead of X11 round-trips. This is the central adaptation problem of
-the whole recovery — and the reason the current WM's 137 flat
-`snake_case` host functions are a parallel design rather than an
-adapter.
-
----
-
-## 2. Existing compositor subsystems (havel-wm inventory)
-
-Sizes from `find src -name "*.cpp" | xargs wc -l` — 71 files, 32,146
-lines total.
-
-| Subsystem | Location | State |
-|---|---|---|
-| Outputs, rendering, frame loop, gamma/zoom/capture | `wlr_bridge.c` (5,379 lines C) | Works; the [Grab] motion, decoration, per-output paths all live here |
-| Scene graph ops | `src/wm/scene/` | Works |
-| Window model (C++) | `src/wm/core/Window.cpp`, `CoreWindowManager.cpp`, `WindowGroupManager.cpp`, `WindowRules` | Works but is a *second* window model parallel to Havel's `window.hv` |
-| Workspace/model state | `src/wm/core/Server.cpp` (3,900+ lines) | Works; owns active workspace, monitor rules, settings, floating rules |
-| Havel integration | `src/wm/havel/HavelHost.cpp` (1,572 lines) via the **C API** (`havel_newstate` + 73 flat host fns) | Diverged: flat snake_case names, no dotted namespaces, no module objects |
-| Decorations | `src/wm/plugins/ServerDecorationPlugin.cpp` | Works (scene-node drawn) |
-| Plugins (17 C++ .so-style) | `src/wm/plugins/` | Work; each has its own config channel and render loop contribution |
-| Shell apps (Qt) | `src/shell/{filemanager,panel,screenshot,terminal,settings,texteditor,lockscreen}` | ~8.8k lines Qt; several with broken functionality (user report) |
-| IPC | `src/shell/IPCServer.cpp` JSON-RPC, 62 commands | Works; duplicates the scripting surface |
-| REPL | `src/shell/repl` | Works over IPC `havel_eval` |
-| Tests | `tests/runtime/run_runtime_tests.sh` (16 phases, 124 checks) + python probes | Works; structure diverges from Havel's test conventions |
-
-### Known critical defects (from this session's verified work)
-
-- XWayland: resized X windows keep rendering their original buffer;
-  Wayland-side key injection never reaches a focused X client; ghost
-  decoration strips persist after close (documented in
-  `docs/XWAYLAND_CHECKLIST.md`).
-- Model/native geometry split: the C++ `View` model geometry does not
-  track compositor-side moves unless every write path is explicitly
-  pushed (fixed for move/resize/fullscreen/minimize/restore; the model
-  still never *receives* the committed size — `Window` width reads 0
-  until a script resizes).
-- Startup black-screen history (user report; the months-long state the
-  user named directly).
-
----
-
-## 3. Divergence matrix
-
-| # | Subsystem / capability | Classification | Action | Havel abstraction to reuse |
+| Area | Actual public API and implementation | Dependencies and adapter seam | Tests and havel-wm integration | Classification |
 |---|---|---|---|---|
-| 1 | wlroots integration (outputs, scene, frame loop) | Native-required | Keep native | — |
-| 2 | Input device plumbing + injection primitives | Native-required | Keep native | — |
-| 3 | XWayland lifecycle | Native-required | Keep native; fix the 3 documented defects | — |
-| 4 | Havel runtime integration via C API (`havel_newstate`, 73 flat fns) | Duplicate / Reusable | Replace with direct `HavelEngine`/VM integration (Phase Two) | `HavelEngine`, `HostContext`, `Modules` |
-| 5 | 137 flat snake_case host functions | Duplicate | Consolidate into dotted module adapters (`window.*`, `mouse.*`, `display.*`, `workspace.*`, `wm.*`) | `HostModule` + `system_object_initializer` pattern from SystemBridge |
-| 6 | `keybind("^+F1", fn)` + C++ combo parser | Duplicate | Delete; hotkeys become arrow statements compiled by havel-lang; WM only consumes `HOTKEY_TRIGGER` events | EventQueue `HOTKEY_TRIGGER`, scheduler policies |
-| 7 | `settings.json` store + typed validators | Duplicate | Replace with `config { }` block + `config` module (`config.get/set/save`) | `modules/std/config.hv`, `ConfigBridge` |
-| 8 | `plugins.json` + C++ PluginManager config channel | Duplicate | Plugins become Havel modules; native parts stay as adapters | `HostModule` registry, scheduler |
-| 9 | C++ Window model (`Window`, `CoreWindowManager`) | Reusable (native half) / Duplicate (policy half) | Keep as the native window adapter's backend; expose Havel `Window` objects over it; delete the flat function surface | `modules/app/window.hv` `class Window` |
-| 10 | `window_geometry/move/resize/…` host fns | Duplicate | Fold into `window.*` dotted adapter | same |
-| 11 | Workspaces (switch/named/tag/hidden/empty) | Reusable | Expose as `workspace.*` / `Desktop` class methods | `class Desktop` in window.hv |
-| 12 | Monitor rules | Reusable | Expose as `display.place` / adapter | `display` module |
-| 13 | Floating/window rules (C++ WindowRules) | Reusable | Express rules as `when` blocks + window predicates; keep native matcher only if matching must happen per-map in native | `WhenBlock` |
-| 14 | Modes | Duplicate (none exists in WM; Havel has it) | Adopt Havel `modes { }` / `on mode` natively | `ModeDefinition`, `ModeBridge` |
-| 15 | Notifications | Reusable | Keep D-Bus protocol in native; expose `gui.notify` | `gui.*` bridge |
-| 16 | Decorations rendering | Native-required | Keep native (scene nodes); policy (title, buttons, theme) exposed to scripts | adapter fields |
-| 17 | Animations | Reusable | Policy to Havel; primitives native | scheduler timers |
-| 18 | Qt shell apps (7 apps, ~8.8k lines) | Havel-required / Broken | Rewrite as `gui.*` Havel scripts; delete bloat with no Havel equivalent | `modules/ui/`, `gui.*` bridge |
-| 19 | JSON-RPC IPC (62 commands) | Reusable | Shrink to debug/REPL + external integration; every remaining command routes to the same native implementation the script surface uses | one implementation per capability |
-| 20 | Runtime test harness (shell + python probes) | Reusable | Keep as compositor smoke layer; behavioral tests move to `scripts/tests/wm/*.hv` | Havel test conventions |
-| 21 | Config docs (CONFIG.md current API) | Broken (documented-as-superseded) | Migrate with §7 config work; doc already points at the charter | — |
-| 22 | Lock screen | Reusable | Rewrite on `gui.*` (`io.block` + `gui.window` example exists) | `gui.*`, `io.block` |
-| 23 | Screenshots/portals | Native-required | Keep native; expose `screenshot.*` | bridge exists |
+| VM and embedding | `HavelEngine` owns full VM/modules/scheduler setup (`../src/havel-lang/runtime/HavelEngine.hpp`); `HavelState` owns a `shared_ptr<VM>` and C-API state (`capi/havel_state.cpp:19-79`). VM exposes host functions, callbacks, roots, module namespaces. | `HostContext` injects non-owned VM, IO, WindowManager, HotkeyManager, GUI, event runtime/sources and capabilities (`runtime/HostContext.hpp:48-151`). `HostModule` is the custom-module contract (`:154-176`). | `test-havel-embed` is the established arbitrary-host gate. havel-wm uses `havel_newstate` plus `havel_cpp_vm`, not full `HavelEngine`; module installation is manually reproduced in uncommitted code. | **Reusable** runtime; **Duplicate** initialization/registration boundary. |
+| Scheduler and execution | Cooperative HOTKEY/NORMAL/BACKGROUND goroutines, Drop/Replace/Queue/Coalesce, fibers, channels, timers, waits and deferred VM work (`runtime/concurrency/Scheduler.hpp`). `ExecutionEngine::executeFrame` drains events and steps work (`runtime/execution/ExecutionEngine.hpp:28-91`). | Single VM thread; cross-thread producers defer and notify. Scheduler goroutine stacks/locals are GC roots. | havel-wm constructs the real scheduler/engine and pumps once per compositor frame (`HavelHost.cpp:1543-1591`). Scheduler/reload harness passed at `df3ea6b`; frame pacing under script load is unmeasured. | **Correct** reuse; performance **Discovery required**. |
+| Modules and native plugins | `ModuleLoader` search paths/cache/plugin paths; `HostContext`/`HostModule`; native `havel_mod_*.so` plugins; dotted host-function registration. | Engine normally installs stdlib/eager plugins. Current uncommitted WM code manually adds `modules/{lang,std,app}` and preloads eager plugins (`HavelHost.cpp:1526-1567`). | No current test of the exact uncommitted WM module-loading path. CMake separately reproduces the module ABI-ID header list/hash; this must not become a second provenance convention. | **Reusable** loader; WM setup **Reusable/Broken-unverified**. |
+| Window and Desktop | `class Window` wraps an integer ID and exposes properties, queries, activation, stacking, visibility, geometry, state, monitor and EWMH operations; `Desktop` and module-level active/list/find helpers (`../modules/app/window.hv`). | X11/EWMH backend plus `_wmBackend = compositor.detect() == "havel-wm"` (`:60-67`). Fourteen `wm.*` primitives back the migrated methods. | `list()` returns snapshots, not live `Window` objects; ID is the only durable identity. `Desktop` is entirely X11, and `HavelWindowInterface` is a second Wayland path in the same module. Many methods still use X11 in WM mode: `pid/exe/cmdline/type`, `pos/size`, `raise/lower/kill/hide/show` and others. No script-level Window test or direct per-`wm.*` test was found in the searched trees. | **Reusable** public model; adapter partial; native backend **Native-required**; Desktop/interface and flat APIs **Duplicate**. |
+| IO and pointer | `modules/io.hv` re-exports `modules/app/io.hv`: key send/down/up, remap, block/grab, modifiers, executor mode, mouse move/click/press/release/scroll/position/sensitivity/state, locks, devices, record/play. | Pure-Havel wrappers consume `io._*`, `keyboard.*`, `mouse.*`, `devices.*` host functions (`modules/app/io.hv:1-49`). `InputBridge` registers `hotkey.*` and OS wake adapters (`../src/host/module/bridges/InputBridge.cpp:8-43,76-230`). | havel-wm currently exposes only `io.injectKey`, warp/click/scroll/position globals. It does not adapt the existing IO service surface. Hardware I/O remains excluded from automated smoke. | **Reusable** API; missing Wayland **Native-required** adapter; WM globals **Duplicate**. |
+| Hotkeys | Arrow syntax lowers through `hotkey.register` or `hotkey.register_conditional`; runtime supports conditional registration, enable/disable/remove/trigger/list and persistent goroutines (`ByteCompiler.cpp:10131-10316`, `InputBridge.cpp:8-43`). | Existing `HotkeyManager` emits `HOTKEY_TRIGGER`; callbacks wake persistent scheduler goroutines and pin callback/context roots. Conditions/modes are re-evaluated by the compiled wrapper/runtime gate. | havel-wm registers only `keybind` and `hotkey.register`, both to `hf_keybind`, translating syntax to `PluginConfig` key specs (`HavelHost.cpp:1698-1719`). It does **not** register `hotkey.register_conditional`, so existing `when`/conditional lowering has no compatible host endpoint. Scheduler lifetime is fixed; the frontend and conditional path remain divergent. | **Duplicate/Reusable/Broken**; native key dispatch **Native-required**. |
+| Events, `when`, `on`, modes | AST/compiler implements hotkey bindings and `when` bodies; `HostContext` owns `EventRuntime`, `WindowEventSource`, `FileWatcher`; `event.subscribe/publish` is the generic bus. Dynamic registration replaces stale callbacks on condition flips. | Native sources publish into `EventRuntime`/`EventQueue`; scheduler watchers/timers/channels handle suspension and wake. | Compositor map/unmap/focus/workspace/output sources are not connected to this bus. C++ plugin callbacks and IPC subscribe remain separate paths. Per-feature test files and self-hosted `WhenBlock`/mode lowering remain **Discovery required**; native conditional-gate regression evidence exists in the implementation. | **Reusable** runtime; missing native event adapter; WM paths **Duplicate**. |
+| Config | `config.load/get/set/save/keys/getAll`, diff/saveReport/status/validate/dedupe/backups/restore, text/file conversion and `toState/fromState` (`../src/modules/config/ConfigModule.cpp:296-600`). Typed live store is INI-backed `havel.cfg`. | C++ `Configs` wraps the C config ABI. Config blocks use `ConfigProcessor`; evaluator wiring was not fully audited. `__autosave_root` is disabled because string autosave corruption is recorded in code. | WM instead has `settings.json`, `plugins.json`, `scene_layout.json`, and shell `QSettings`. No WM Config integration test exists. | **Correct/Reusable** module; WM stores **Duplicate**; autosave **Broken**. |
+| State | `state.save/load/has/remove/keys/clear`; `state.use(name, format)` adds merge/format/path (`stdlib/StateModule.cpp:251-383`). | Per-store documents, explicit format > extension > TOML default; XDG/state env paths; atomic tmp+rename saves. | Appropriate for transient workspace/window/plugin snapshots, distinct from user preferences. Dedicated State test coverage remains **Discovery required**. | **Correct/Reusable**. |
+| UI | C++ `ui.*` element/window/layout/event/style/canvas API (`../src/modules/ui/UIModule.cpp`) and pure-Havel `modules/ui/` classes over the `havel_ui_shim_*` ABI. | `UIBackend` has Native/Qt/GTK/ImGui implementations. `NativeBackend` uses a real `WaylandClient` (xdg-toplevel surfaces, input, shared-memory presentation), not a compositor scene/layer-shell adapter (`../src/host/ui/WaylandClient.hpp`, `NativeBackend.cpp:154-190`). | No compositor `UIBackend`/toolkit lifecycle is initialized by `HavelHost`. Qt shell interaction is largely untested; Havel UI Wayland maturity inside WM is unverified. Canonical UI path for compositor components is **Discovery required** before adapter design. | **Reusable** UI; missing **Native-required** compositor adapter; Qt shell duplication **Havel-required**. |
 
----
+## 3. Compositor divergence matrix
 
-## 4. Missing native adapters (to build in Phase Two/Three)
+| Subsystem | Current implementation and evidence | Tests / actual usability state | Classification and action |
+|---|---|---|---|
+| wlroots backend, outputs, hotplug, primary | `wlr_bridge.c:2563-2659`, output enumeration `:4349-4504`; output layout and scene-output-layout are native. | Headless boot/output probes exist. Real DRM hotplug, primary re-election, scale/position and multi-output behavior are unverified. | **Native-required**. Keep; Phase One hardware matrix. |
+| Rendering and frame scheduling | `output_frame` builds/commits `wlr_scene_output` state and damage (`wlr_bridge.c:2164-2517`). | Headless frame checks exist. Real frame pacing and direct scanout transitions are **Discovery required**; absence/presence was not established by a symbol scan alone. | **Native-required**. Keep and measure. |
+| Cursors | wlroots cursor, set-cursor requests, warp and software forcing (`wlr_bridge.c:3467`, `:5142`). | Basic paths exist; hardware/software transitions, constraints and cursor-shape edge cases need real input tests. | **Native-required**. |
+| Scene and layout metadata | Custom `SceneGraph`/`SceneView` stores workspace/layout metadata; wlroots owns actual rendering. `scene_view_create` only allocates metadata (`wlr_bridge.c:4579-4638`). | `test-scene-graph` passed 11/11 at `df3ea6b`; that does not test rendered output. Geometry ownership is split with `View`/wlroots. | **Reusable/Native-required**, with **Duplicate** state to consolidate under decision 5. |
+| XDG window lifecycle/focus | C map/unmap/destroy handlers call `Server`/`CoreWindowManager`; focus and MRU paths are native. | Runtime map/render/unmap probes exist. Transients, dialogs, crash sequences and real focus grabs lack acceptance evidence. | **Native-required** backend; Havel Window adapter **Reusable**. |
+| Geometry and window states | Native move/resize/min/max/fullscreen/floating/tiling operations; 14 `wm.*` methods call the same Server paths. | Move/resize/fullscreen native pushes were fixed historically. Committed-size/model synchronization remains incomplete; per-state real-client tests are incomplete. | **Reusable/Native-required**, currently **Broken** at the model boundary. |
+| XWayland | Kind-tagged native lifecycle and associate/destroy handling; DnD WIP is excluded from the build. | Headless lifecycle probes exist; three open defects below. Real client compatibility is not daily-driver proven. | **Native-required/Broken**. Fix before ecosystem expansion. |
+| Workspaces and rules | `Server`, `Workspace`, `Layout`, `WindowRuleManager`; native reparent and workspace animation. | `test-window-rules` and native/Havel runtime probes exist. Multi-monitor restoration/persistence needs acceptance tests. | Native state **Reusable**; policy/rules **Havel-required** where practical. |
+| Keyboard and pointer | Native seat, keyboard/modifiers, virtual keyboard, hit-testing, buttons/axis and plugin grabs. Injection primitives are C. | Unit keybinding tests and runtime injection checks exist. Repeat, grabs, constraints and X client delivery remain gaps. | **Native-required** devices; existing Havel IO/hotkey adapters **Reusable**; duplicate parser **Duplicate**. |
+| Decorations and animation | Scene-native decoration/overlay rendering; native animator and workspace transitions. | Decoration/restyle probes exist. Ghost decoration cleanup is open; full lifecycle animation coverage is missing. | Native rendering **Native-required**; configurable policy **Havel-required** later. |
+| Capture and portals | Screencopy, ext-image-capture, PipeWire portal and thumbnail pixel capture. | Grim/portal non-black-content probes exist. | **Native-required** protocol/capture; expose through existing abstractions, not IPC internals. |
+| Lock, idle and session | Native input gates, idle managers, async PAM and in-process `ScreenLock`; a separate Qt lock app also exists. | PAM UAF was fixed and ASAN-tested historically. Session-lock protocol and real session behavior need verification. | Protocol/auth **Native-required**; UI **Havel-required**; duplicate shell path **Reusable**. |
+| Havel host | Direct VM scheduler/engine plus raw C-API function registration; manual module setup is uncommitted. | Scheduler harness passed at `df3ea6b`; exact current module-loading tree is unbuilt/untested. Main script evaluation remains synchronous on the frame thread. | Scheduler **Correct**; registration/module setup **Reusable/Duplicate**. |
+| Plugins | Fifteen compiled-in C++ plugins share `Plugin`/`CompositorAPI` and `plugins.json`. | Coverage is uneven; several overlay probes exist, but lifecycle/unload and per-plugin interaction tests are not comprehensive. | See §5. Do not migrate before runtime/API/UI dependencies. |
+| Qt shell and desktop UI | Panel, settings, lock, screenshot, file manager, terminal, editor and stdio REPL. Panel uses IPC; other apps have separate state. | `test-panel-ipc` drives a live compositor; most interactive shell behavior is not automated. | Duplicated desktop behavior **Havel-required**; genuinely standalone tools need explicit retention decisions later. |
+| IPC | JSON-RPC socket with self commands, window/workspace/input/file/plugin/config/capture/session/Havel groups. | Broad IPC probes exist. Some commands share native implementations, but three public surfaces remain. | **Reusable/Duplicate**. Apply binding decision 2; do not invent another transport. |
+| Tests | C++ unit binaries plus a large headless Wayland/Python harness and probes. | `ctest -N` reports zero registered tests. `tests/run_tests.sh` checks build/binary/cache/libcurl, not compositor behavior. Historical harness totals are not current evidence. | **Reusable** fixtures; test registration and real-workflow coverage **Broken**. |
 
-1. **`window` backend adapter** — make the Havel `Window` class's
-   methods resolve against compositor state. Two viable shapes (§8,
-   decision required):
-   - (a) inject a `wm` host module exposing `wm.*` primitives and
-     **rewrite `modules/app/window.hv`'s backend** to call them when
-     running under havel-wm (protocol-detect: `display.isWayland`);
-   - (b) register a compositor-native `window.*` host module that
-     shadows the X11 one, keeping the Havel `Window` class as-is but
-     re-pointing its calls.
-2. **`workspace` adapter** — `Desktop` class methods backed by the
-   compositor's workspace state (switch, named, tag, hidden, empty).
-3. **`display` adapter** — monitors, placement (monitor rules),
-   gamma/brightness per-output (bridge functions already exist).
-4. **Input adapters** — mouse/keyboard/IO over the injection
-   primitives (verified working: warp, click, scroll, sendKey).
-5. **Event adapter** — publish map/unmap/focus/move/resize/workspace/
-   mode events into the EventQueue so `when`/`on` and `event.subscribe`
-   see them.
-6. **Session/state adapter** — lock state, idle, per-monitor prefs via
-   the State/config modules.
+## 4. Complete registered Havel host surface
 
----
+Registrations are at `src/wm/havel/HavelHost.cpp:1602-1789`. “Legacy” means
+preserve during migration, not bless as the stable API.
 
-## 5. Incorrect implementation boundaries found
+| Group | Registered names | Classification / destination |
+|---|---|---|
+| Sanctioned Window adapter | `wm.list`, `wm.state`, `wm.focus`, `wm.close`, `wm.minimize`, `wm.maximize`, `wm.restore`, `wm.move`, `wm.resize`, `wm.setFloating`, `wm.setOpacity`, `wm.setFullscreen`, `wm.setAlwaysOnTop`, `wm.moveToWorkspace` | **Correct/Reusable** adapter direction; native backend **Native-required**. Partial API and test coverage. |
+| Legacy window/workspace operations | `workspace`, `workspace_next`, `workspace_prev`, `focus`, `close_window`, `minimize`, `maximize`, `restore`, `move`, `resize`, `set_floating`, `set_window_opacity`, `set_window_fullscreen`, `set_window_always_on_top`, `move_to_workspace`, `window_at`, `window_geometry`, `begin_drag`, `move_window_relative`, `get_workspaces`, `set_workspace_name`, `set_workspace_tag`, `set_workspace_hidden`, `switch_to_workspace_named`, `switch_to_last_empty_workspace`, `workspace_count`, `get_workspace`, `get_windows` | **Duplicate** public surface over **Reusable** native operations. Migrate to Window/Desktop/module adapters before deletion. |
+| Process and notifications | `spawn`, `open_path`, `notify`, `close_notification`, `log` | Native process/D-Bus primitives **Native-required**; flat duplicates of existing process/UI facilities **Duplicate/Reusable**. |
+| Output/display/compositing | `set_gamma`, `set_temperature`, `set_brightness`, `set_output_gamma`, `set_output_temperature`, `set_output_brightness`, `cursor_mode`, `set_compositing`, `toggle_compositing`, `get_compositing`, `get_display_settings`, `get_monitors`, `monitor_rule`, `zoom`, `set_wallpaper` | Native primitives **Native-required**; public flat API **Duplicate**. Adapt existing Display/Mouse/UI modules. |
+| Input | `warp_cursor`, `click_pointer`, `scroll_pointer`, `pointer_position`, `io.injectKey` | Native injection **Native-required**; parallel IO/Mouse surface **Duplicate**. |
+| Configuration/layout/rules | `plugin_config`, `settings`, `reload_config`, `gaps`, `border_size`, `animations`, `floating_rule`, `window_rule`, `window_rule_remove`, `window_rules`, `default_layout` | Native enforcement **Reusable/Native-required**; configuration and policy ownership **Havel-required**; JSON/flat DSL **Duplicate**. |
+| Lock/session | `lock_screen`, `unlock_screen`, `is_screen_locked`, `set_idle_lock` | Native protocol/auth **Native-required**; duplicate UI entry points **Reusable/Havel-required**. |
+| Introspection/miscellaneous | `get_stats`, `get_version`, `get_keybindings` | **Reusable** native state; adapt to one diagnostics/debug API. |
+| Hotkeys | `keybind`, `hotkey.register` | **Duplicate/Broken** frontend/parser. `hotkey.register_conditional` is required by existing lowering but absent. Preserve compatibility temporarily; native key delivery must enter the existing hotkey/scheduler path. |
 
-1. **The C API became the architecture.** The WM embeds via
-   `havel_newstate` and 73 flat functions while havel's own apps embed
-   via `HavelEngine` (direct VM, modules, scheduler). Two integration
-   models exist; the WM picked the weaker one.
-2. **Config as JSON databases.** `settings.json` + `plugins.json` +
-   per-plugin config channels duplicate the `config` module and the
-   `ConfigBlock` statement.
-3. **A second hotkey language.** `keybind("^+F1", fn)` + combo parsing
-   in C++ duplicates arrow hotkeys compiled by havel-lang with
-   when-gating.
-4. **A second window model.** The C++ `Window`/`CoreWindowManager`
-   model never synchronizes with Havel's `Window` class; the model's
-   committed size is never received from the compositor (reads 0).
-5. **IPC as an internal API.** 62 JSON-RPC commands implement behavior
-   the scripting surface also implements, through separate code paths
-   (e.g. `move_to_workspace` IPC vs `move_to_workspace` host fn now
-   share typed methods — but that unification is recent and partial).
-6. **Qt shell apps** duplicate compositor UI responsibilities outside
-   the compositor's own scene graph.
-7. **Three event paths** (C++ plugin callbacks, IPC subscribe stream,
-   EventQueue) where Havel's runtime provides one.
+No additional `window_*` registration exists as a separate fourth surface; the
+legacy names above are the flat Window surface referred to by decision 1.
 
----
+## 5. Plugin and UI ownership
 
-## 6. Critical compositor defects (Phase One targets)
+All 15 plugins are registered in `Server.cpp:92-106`. Current C++
+implementations are preserved until their dependencies and tests exist.
 
-Verified this session or user-reported:
+| Plugin | Target ownership under the binding granularity rule |
+|---|---|
+| Scale, AltTab, Overview | Havel interaction/policy/UI; native thumbnails, scene and damage primitives. |
+| Notifications | Havel policy/UI; native D-Bus protocol. |
+| CustomLayouts | Havel layout policy; native geometry/surface operations. |
+| WindowSnap, HotCorners | Havel behavior; native input and geometry events. |
+| Draw, FPS, WorkspaceInfoBar | Havel behavior/UI; native drawing, frame statistics and workspace state. |
+| AppLauncher | Same established rule: Havel launcher policy/UI; native application/icon and rendering adapters. No new plugin exception is needed. |
+| ServerDecoration | **Native-required** rendering/protocol; only policy/theme may move. |
+| Wallpaper, Gamma, Zoom | Native until damage/output/cursor adapter paths are proven. |
 
-1. XWayland resize: the resized window keeps rendering its original
-   buffer (X pixmap is correct; the scene never picks up the new
-   buffer).
-2. XWayland keyboard: Wayland-side injection never reaches the focused
-   X client.
-3. Ghost decoration strips persist after window close.
-4. Startup black-screen history (user report; needs a real-hardware
-   reproduction matrix in Phase One). Headless verification (2026-12-08,
-   post-PAM-fix build): boots with zero black pixels, background
-   covers the full layout, two outputs, XWayland attached — the
-   black-screen defect is NOT reproducible headless; real-hardware
-   matrix still pending.
-5. Model/native geometry desync (partially fixed; committed size still
-   never flows into the model).
-6. Shell apps with broken functionality (user report; audit in Phase
-   Seven §7.3).
-7. **Lock screen crash (FIXED 2026-12-08):** scrubPamResponses read
-   PAM-owned response buffers after pam_authenticate — heap-use-after-
-   free on every wrong-password attempt, caught by ASAN in the runtime
-   harness. Fixed by following swaylock's ownership model (never touch
-   the responses after pam_authenticate; scrub our own password copy).
-   Harness: 140 passed, 1 failed (OpenGL smoke — no DRM render node in
-   this container).
+UI reuse target is Havel's existing component model. `WaylandClient` proves a
+non-Qt xdg-toplevel backend exists, but it does not by itself provide in-scene
+desktop components, layer-shell panels, or compositor lifecycle integration.
+Selecting between the C++ `UIBackend` and pure-Havel shim as the compositor
+adapter boundary requires a short implementation/test comparison first; no
+third UI framework is permitted.
 
----
+## 6. Duplicates, missing adapters, and incorrect boundaries
 
-## 7. Public API inconsistencies
+### Duplicate functionality
 
-- 137 flat snake_case host functions vs Havel's dotted `module.verb`
-  convention.
-- Two hotkey syntaxes (arrow statements vs `keybind` strings).
-- Two config stores (settings.json vs plugins.json vs config module).
-- Two window models (C++ model vs `window.hv` classes).
-- `let` appears in older WM scripts; removed in Havel.
-- Three event paths (plugin callbacks, IPC subscribe, EventQueue).
-- Doc surface: CONFIG.md documents the current API and points at
-  REDESIGN.md — consistent, but the API itself is not unified.
+1. Flat host functions, `wm.*`, and IPC expose overlapping capabilities.
+2. `keybind`/`hotkey.register` reuse the C++ key-spec parser instead of the
+   existing `InputBridge`/`HotkeyManager` architecture.
+3. Native C++ `View`/`Window`, custom scene metadata, and Havel `Window` have
+   incomplete identity/geometry synchronization. Within `window.hv`,
+   `HavelWindowInterface` is another Wayland API beside `Window`; `Desktop`
+   remains X11-only.
+4. `settings.json`, `plugins.json`, `scene_layout.json`, and `QSettings`
+   compete with Config/State and have no shared schema.
+5. C++ plugin callbacks, IPC subscriptions, and Havel `EventRuntime` are three
+   event paths.
+6. Qt desktop apps duplicate compositor launch/panel/lock/settings behavior.
+7. `ping`, `subscribe`, and `unsubscribe` have duplicate IPC registrations;
+   first-match dispatch masks later registrations.
 
----
+### Missing native adapters
 
-## 8. Unresolved design decisions (owner sign-off required)
+1. Complete Wayland backend for the existing `Window`/`Desktop` API, including
+   snapshot/live-object semantics, identity invalidation, properties, stacking,
+   committed geometry and events. Consolidate `HavelWindowInterface` into this
+   one API rather than preserving a second Wayland path.
+2. Existing IO/Mouse API over compositor seat/pointer/keyboard primitives.
+3. Existing HotkeyManager/InputBridge registration over native key dispatch,
+   replacing key-spec translation without replacing scheduler callbacks.
+4. Native map/unmap/focus/move/resize/workspace/output/session sources into
+   `EventRuntime`/`EventQueue`.
+5. Display/output adapter for geometry, gamma, brightness and compositing.
+6. Config/State binding with explicit startup/reload/rollback semantics.
+7. Havel UI adapter for compositor-owned desktop components and lifecycle.
+8. Supported module-initialization boundary that reuses Havel's installer or
+   generated module manifest instead of duplicating setup and ABI-ID inputs.
 
-1. **`window.hv` backend strategy:** rewrite the X11 backend behind
-   the same `Window` class (option a: `wm.*` primitives + protocol
-   detection via `display.isWayland`), or register a compositor-native
-   `window.*` host module that shadows it (option b)? (a) keeps one
-   Havel-visible API and fixes X11-era assumptions; (b) is less work
-   but leaves two windows modules. **Recommendation: (a).**
-2. **IPC transport:** keep JSON-RPC over the unix socket for external
-   clients, or replace with a simpler line protocol? Keep only as
-   debug/REPL surface? (Recommendation: keep the socket, shrink to a
-   small set of external commands + `havel_eval`.)
-3. **Plugin granularity:** which of the 17 C++ plugins are
-   native-required vs Havel-migratable in the first pass? (Draft
-   classification in REDESIGN.md §6.3.)
-4. **X11 compatibility scope:** does havel-wm need to keep the X11
-   FFI path of `window.hv` working for non-WM usage, or is the WM the
-   only supported environment going forward?
-5. **Where committed size flows:** should the C++ model subscribe to
-   compositor commits (model width stops reading 0), or should the
-   model rect be deleted in favor of always reading native geometry?
+### Incorrect implementation boundaries
 
-**SIGNED OFF (owner, 2026-12-08) - these are binding for Phase Two+; agents do not re-decide them:**
+- The C API is no longer the scheduler boundary, but it remains the module and
+  host-registration boundary; direct VM integration is partial.
+- IPC remains an internal scripting control surface instead of only an
+  external/debug surface.
+- Native operations and policy are frequently in the same plugin/host handler.
+- Main-chunk evaluation can still block the frame thread; asynchronous Havel
+  work is the required path for long-running behavior.
 
-1. **`window.hv` backend: option (a).** One API. `wm.*` compositor
-   primitives are consumed inside `modules/app/window.hv` behind
-   `display.isWayland`; the flat `window_*` host functions are deleted
-   as the class's methods migrate onto them. No shadow module.
-2. **IPC: keep the socket, shrink the surface.** `havel_eval` plus a
-   small set of external debug/integration commands. Every other
-   capability routes through the same native implementation the script
-   surface uses; duplicate command paths are deleted.
-3. **Plugin granularity.** Native-required: anything touching the scene
-   graph, output damage, input device lifecycle, or protocols. Havel-
-   migratable: `AltTab`, `Overview`, `Notifications`, `CustomLayouts`,
-   `WindowSnap`, `HotCorners`, `Scale`, `Draw`, `FPS`, `WorkspaceInfoBar`.
-   Native until Phase Three proves the adapter path:
-   `ServerDecoration`, `Wallpaper` (damage), `Gamma`, `Zoom`.
-4. **X11 scope: `window.hv` stays dual-backend.** `display.isWayland`
-   switches backends; the WM's `wm.*` module is the preferred backend
-   when present; standalone Havel apps on X11 keep the FFI path. No
-   regression for non-WM usage.
-5. **Committed size flow: both, staged.** The model subscribes to
-   commits so `Window.width` stops reading 0; the model rect is deleted
-   once the adapter path is verified. A stale-reading model never stays
-   the primary source.
+## 7. Critical defects and verification gaps
 
-**Also binding:** `HavelLangStubs.cpp` is not a permanent file (already
-deleted in `38679b1`). Phase Two's first commit is the embed gate
-`test-havel-embed` (HavelEngine from an arbitrary non-Havel main,
-linking the three archives directly) - it must print `embed test PASS`
-and exit 0 before any adapter work. Verified 2026-12-09: PASSES.
+Priority follows user impact, not test count.
 
----
+1. **XWayland resize renders stale content.** Observed 2026-12-04: X pixmap
+   resized correctly while the compositor retained the original buffer
+   (`docs/XWAYLAND_CHECKLIST.md`, live verification round). Not rerun today.
+2. **Wayland-injected keys do not reach the focused X client.** Same evidence;
+   direct-X injection worked. Not rerun today.
+3. **Ghost decoration strip remains after X-window close.** Same evidence;
+   decoration destruction ran but pixels persisted. Not rerun today.
+4. **Model/native geometry is incomplete.** Historical native write fixes do
+   not supply committed size to the model; decision 5 is not fully verified.
+5. **Startup black-screen history.** User-reported; headless runs do not prove
+   real DRM startup, output hotplug, cursor, multi-monitor or scanout health.
+6. **Real application acceptance is missing.** Browser/file manager/media/
+   settings/dialog/fullscreen/X11 workloads have no current end-to-end result.
+7. **Current uncommitted module loading is unverified.** It must be built and
+   exercised before any `use window`/Config/UI capability is claimed available.
+8. **Test registration/coverage is misleading.** CTest has zero tests; the
+   simple runner is not a compositor suite; per-`wm.*`, State, UI lifecycle,
+   plugin unload and real shell interaction coverage is absent or unlocated.
+9. **Config autosave is disabled for a recorded string corruption bug.** Do not
+   enable it during migration without a regression test.
+10. **Scheduler performance/isolation is unmeasured.** Cooperative reuse is
+    correct; frame deadlines, failure isolation and long-session queue behavior
+    still need measurement.
 
-## 9. Migration dependencies
+## 8. Migration dependencies
 
-```
-Phase 0 (this map) ──► owner decisions on §8
-        │
-        ▼
-Phase 1  compositor stability (independent; can start now)
-        │
-        ▼
-Phase 2  HavelEngine-direct integration ──► adapters (window/workspace/
-         display/input/events) ──► dotted module surface
-        │
-        ▼
-Phase 3  API contract (capability matrix §4.2) ──► config/state migration
-        │                                        │
-        ▼                                        ▼
-Phase 4  plugin migration ──────────────► gui.* desktop components
-        │
-        ▼
-Phase 5  unified tests ──► docs/examples ──► daily-driver acceptance
+```mermaid
+flowchart TD
+    A[Owner approves this map] --> B[Phase One: native stability and real-client acceptance]
+    A --> C[Finish runtime boundary proof and module initialization]
+    B --> D[Daily-driver native acceptance baseline]
+    C --> E[Window, IO, Display and Event adapters]
+    E --> F[Approved capability matrix and public API contract]
+    F --> G[Config and State lifecycle]
+    F --> H[Havel UI compositor adapter]
+    G --> I[Plugin migration]
+    H --> I
+    E --> J[Native events into when, on, modes and dynamic hotkeys]
+    I --> K[Desktop components and window/layout policy]
+    J --> K
+    D --> L[Unified regression and end-to-end acceptance]
+    K --> L
+    L --> M[Executable docs, examples and release consolidation]
 ```
 
-Hard rule: no plugin migration or new modules before Phase 2 lands and
-the §8 decisions are made.
+Rules:
 
----
+- Native Phase One bug fixing may proceed independently after map approval;
+  shared runtime/API files still require coordination.
+- Do not expand `wm.*` merely to add features. Complete object semantics and
+  tests for existing primitives first.
+- Do not migrate plugins before the runtime, public API, Config/State and
+  required UI adapters are established.
+- No public legacy API is deleted until its consumers and compatibility path
+  are verified.
 
-## 10. Exit criteria checklist (Phase Zero)
+## 9. Decisions and remaining discovery
 
-- [x] Havel capabilities inventoried with implementation locations.
-- [x] WM subsystems inventoried by directory and size.
-- [x] Divergence matrix classifying every subsystem.
-- [x] Duplicate functionality identified (C-API integration, JSON
-      config, keybind parser, second window model, IPC internals).
-- [x] Missing native adapters listed (6).
-- [x] Incorrect boundaries listed (7).
-- [x] Critical defects listed (6).
-- [x] API inconsistencies listed (7).
-- [x] Migration dependencies drawn.
-- [ ] **Owner approval of this map and the §8 decisions.**
+### Owner decision required now
+
+- **Approve or reject this refreshed recovery map and the Phase-One-first
+  execution order.** The five existing signed-off decisions remain unchanged.
+
+### Discovery required before later owner contracts
+
+1. Compare Havel's C++ `UIBackend` and pure-Havel shim for compositor component
+   lifetime, input, rendering and testability; then approve one adapter seam.
+2. Define the exact IPC commands retained beside `havel_eval` during the public
+   API phase; the socket/transport is already decided.
+3. Define transactional Config reload semantics after inspecting ConfigProcessor
+   and current native apply/rollback behavior: parse, evaluation, application,
+   retained changes and recovery must be distinguishable.
+4. Locate/extend Havel's scheduler, language-event, State and UI tests rather
+   than assuming coverage from filenames or broad harness results.
+5. Establish real DRM/multi-output/input/direct-scanout behavior and the exact
+   current XWayland defects before closing Phase One.
+
+No agent may turn these investigations into a new public architecture without
+owner approval.
+
+## 10. Phase Zero exit checklist
+
+- [x] Havel runtime, scheduler, modules, Window, IO, events, Config, State and UI
+      inspected in implementation, with residual test gaps named.
+- [x] Compositor native, plugin, shell, IPC and Havel integration inventoried.
+- [x] Every compositor subsystem and every registered host function classified.
+- [x] Duplicate functionality and missing native adapters identified.
+- [x] Incorrect implementation boundaries and public API inconsistencies listed.
+- [x] Critical defects separated from unverified/historical evidence.
+- [x] Migration dependencies and established owner decisions preserved.
+- [ ] **Owner approves this map and the next execution boundary.**

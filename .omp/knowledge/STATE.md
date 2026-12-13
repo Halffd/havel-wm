@@ -1,9 +1,9 @@
 # Current state
 
-Updated: 2026-12-13T12:24Z
+Updated: 2026-12-13 (Phase Zero architecture refresh)
 Branch: `master` (tracks `origin/master`)
-Last verified commit: `3bbaaf8` - add shared project knowledge base for omp
-sessions (parent `df3ea6b` - integrate havel scheduler callbacks)
+HEAD: `f3410c6` - record post-commit verification session
+Last runtime verification: `df3ea6b` - integrate havel scheduler callbacks
 Repository: `/mnt/nfs-repos/havel/havel-wm`
 
 ## Ground truth
@@ -21,7 +21,7 @@ Repository: `/mnt/nfs-repos/havel/havel-wm`
 
 ## Uncommitted work (observed 2026-12-13, user-owned)
 
-`git diff --stat`: 3 files changed, 93 insertions(+), 1 deletion(-).
+`git diff --stat`: 3 source/build files changed, 94 insertions(+), 1 deletion(-).
 
 Modified:
 
@@ -46,18 +46,26 @@ session summary `sessions/2026-12-12-01a252aa-*.md` captured that work session.
 
 ## Active work
 
-- Phase Two HavelEngine integration in the compositor. `df3ea6b` integrated the
-  scheduler callbacks; the remaining uncommitted `CMakeLists.txt`,
-  `Server.cpp`, and `HavelHost.cpp` changes are in flight. No build/test result
-  has been recorded in this knowledge base yet.
+- Phase Zero architecture recovery refresh: `docs/ARCHITECTURE_MAP.md` now
+  covers the current Havel/compositor implementations and all 87 registered host
+  names. It awaits owner approval. No feature or architectural changes are
+  authorized before that approval.
+- `df3ea6b` integrated the existing VM Scheduler/ExecutionEngine and persistent
+  hotkey callbacks. `ce5ff96` added a partial 14-primitive `wm.*` adapter for the
+  dual-backend `modules/app/window.hv`; this is not a completed Window migration.
+- The uncommitted `CMakeLists.txt`, `Server.cpp`, and `HavelHost.cpp` changes add
+  Havel module search paths and native module-plugin loading. No build/test result
+  has been recorded for those exact uncommitted changes.
 
 ## Next proof required
 
-1. Build the current tree: `./build.sh` (or explicit CMake commands).
-2. Run the relevant unit binaries from `build/`; record exact commands and
-   summaries.
-3. Run `bash tests/run_tests.sh` if the environment supports it.
-4. Update this file and `HANDOFF.md` with the observed result.
+1. Obtain owner approval of the implementation-backed recovery map and the
+   Phase-One-first execution boundary.
+2. Keep Phase One compositor stability ahead of further adapter expansion.
+3. Build the exact current tree and run the relevant unit binaries before claiming
+   the in-flight module-loading work works; record commands and summaries.
+4. Run real Wayland/DRM and application interaction acceptance tests where
+   available; historical headless harness totals are not current daily-driver proof.
 
 ## Knowledge base
 
