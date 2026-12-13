@@ -1,0 +1,83 @@
+# Current state
+
+Updated: 2026-12-13T12:17Z
+Branch: `master` (tracks `origin/master`)
+HEAD: `df3ea6b` - integrate havel scheduler callbacks
+Repository: `/mnt/nfs-repos/havel/havel-wm`
+
+## Ground truth
+
+- This repository is `havel-wm`, not the Havel monorepo. The real build is
+  CMake; `./build.sh` is a thin `cmake -B build` wrapper. See
+  `.omp/knowledge/BUILD.md`.
+- Root `AGENTS.md` contains stale Havel-monorepo build and `src/havel-lang/`
+  instructions. It is preserved, not followed for havel-wm. See `BUGS.md`.
+- `ctest --test-dir build -N` reported **0 tests** on 2026-12-12. Do not claim a
+  ctest suite pass. The README's test entry points are `bash tests/run_tests.sh`
+  and the unit binaries under `build/`.
+- The working tree contains user-owned uncommitted work. Do not revert or
+  overwrite it.
+
+## Uncommitted work (observed 2026-12-13, user-owned)
+
+`git diff --stat`: 3 files changed, 93 insertions(+), 1 deletion(-).
+
+Modified:
+
+- `CMakeLists.txt` - Havel runtime backport patch, module build-id and plugin
+  path/link changes.
+- `src/wm/core/Server.cpp` - 5 added lines.
+- `src/wm/havel/HavelHost.cpp` - 39 added lines.
+
+Untracked (selected):
+
+- `.omp/` - this knowledge base.
+- `docs/UI.md`
+- `bug.png`, `screenshot.png`, `wm-log`
+- `tests/runtime/__pycache__/` and generated wlr-data-control protocol files.
+
+The previous uncommitted `bridge.cpp` / `HavelHost.hpp` / `Server.hpp` work and
+the `HavelCapiStringLifetime.patch` -> `HavelRuntimeBackports.patch` change were
+committed in `df3ea6b` while this knowledge base was being verified. The hook's
+session summary `sessions/2026-12-12-01a252aa-*.md` captured that work session.
+
+## Active work
+
+- Phase Two HavelEngine integration in the compositor. `df3ea6b` integrated the
+  scheduler callbacks; the remaining uncommitted `CMakeLists.txt`,
+  `Server.cpp`, and `HavelHost.cpp` changes are in flight. No build/test result
+  has been recorded in this knowledge base yet.
+
+## Next proof required
+
+1. Build the current tree: `./build.sh` (or explicit CMake commands).
+2. Run the relevant unit binaries from `build/`; record exact commands and
+   summaries.
+3. Run `bash tests/run_tests.sh` if the environment supports it.
+4. Update this file and `HANDOFF.md` with the observed result.
+
+## Knowledge base
+
+The shared knowledge base was added on 2026-12-12:
+
+- `.omp/AGENTS.md`, `.omp/RULES.md`, `.omp/skills/project-knowledge/`
+- `.omp/hooks/pre/kb.ts` - bootstrap injection, journal, handoff, conflict checks
+- `.omp/scripts/kb.mjs` + `kb-core.mjs` - CLI and shared implementation
+- `.omp/knowledge/` - state, decisions, bugs, tasks, sessions, handoff
+
+Cross-session verification (2026-12-13):
+
+- PASS: separate OMP sessions A recorded a decision, B retrieved it and recorded
+  an update, C saw B's update. Evidence:
+  `.omp/knowledge/verification/2026-12-13-cross-session.md` and `evidence/`.
+- PASS: 20 concurrent claims for one file produced exactly one winner.
+- PASS: a hard conflict blocked a real OMP `edit` tool call and left the file
+  unchanged. Fixed two integration bugs found while testing: hashline
+  `@@:open` payloads were not parsed, and the hook passed `sessionId` where
+  conflict code read `session`.
+- Shutdown journal/handoff/index writes moved to `agent_end`; the 2s
+  `session_shutdown` handler now only fires a non-awaited ownership release.
+- Still unverified: subagent warning-only behavior and interactive TUI `/exit`
+  handoff. OMP startup on this host can exceed two minutes; D3/D4 test attempts
+  aborted before the model ran and are recorded as failures, not passes.
+
