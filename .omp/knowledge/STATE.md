@@ -1,8 +1,9 @@
 # Current state
 
-Updated: 2026-12-13T12:17Z
+Updated: 2026-12-13T12:24Z
 Branch: `master` (tracks `origin/master`)
-HEAD: `df3ea6b` - integrate havel scheduler callbacks
+Last verified commit: `3bbaaf8` - add shared project knowledge base for omp
+sessions (parent `df3ea6b` - integrate havel scheduler callbacks)
 Repository: `/mnt/nfs-repos/havel/havel-wm`
 
 ## Ground truth
@@ -31,10 +32,12 @@ Modified:
 
 Untracked (selected):
 
-- `.omp/` - this knowledge base.
 - `docs/UI.md`
 - `bug.png`, `screenshot.png`, `wm-log`
 - `tests/runtime/__pycache__/` and generated wlr-data-control protocol files.
+
+The knowledge base itself is tracked in `3bbaaf8`; `.omp/knowledge/` remains
+the place to update state, decisions and session summaries.
 
 The previous uncommitted `bridge.cpp` / `HavelHost.hpp` / `Server.hpp` work and
 the `HavelCapiStringLifetime.patch` -> `HavelRuntimeBackports.patch` change were
