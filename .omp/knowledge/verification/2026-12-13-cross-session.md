@@ -132,6 +132,25 @@ The 2-second cap applies to `session_shutdown`, and print mode never emits
 `agent_end`; `session_shutdown` now only fires a non-awaited release for a main
 session's own claims. D5 and later sessions produced no shutdown timeout.
 
+## 6. New session after the knowledge base commit
+
+After committing the knowledge base (`3bbaaf8`) and its state update
+(`3d9194c`), a fresh OMP process (session
+`01a26f5a-438b-77e3-91dd-059f079d6885`, own `--session-dir`) received the
+`project-kb-bootstrap` message without being told to read any file. Prompt:
+"Do not call any tools. In the project-kb-bootstrap message you received, find
+the line that starts with 'Last verified commit:' and reply with exactly that
+line."
+
+```
+Last verified commit: `3bbaaf8` - add shared project knowledge base for omp
+sessions (parent `df3ea6b` - integrate havel scheduler callbacks)
+```
+
+No tools were available to the model in this run. Evidence:
+`evidence/session-e-post-commit.jsonl`. This proves automatic context loading
+of the committed state in a new session.
+
 ## What is verified, exactly
 
 - PASS: A recorded a decision; B retrieved it in a separate session and
@@ -139,6 +158,8 @@ session's own claims. D5 and later sessions produced no shutdown timeout.
 - PASS: 20-way concurrent claim produced exactly one winner.
 - PASS: hard conflict blocks a real OMP `edit` tool call; file unchanged.
 - PASS: lifecycle commands and stale-claim `gc`.
+- PASS: a new post-commit session loaded the committed state from the injected
+  brief with no tool calls. Evidence: `evidence/session-e-post-commit.jsonl`.
 - FAILED ATTEMPTS (not counted as passes): D3/D4 aborted during OMP startup
   before the model ran.
 - NOT VERIFIED: subagent warning-only behavior, multi-machine contention, and

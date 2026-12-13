@@ -78,6 +78,9 @@ Cross-session verification (2026-12-13):
   unchanged. Fixed two integration bugs found while testing: hashline
   `@@:open` payloads were not parsed, and the hook passed `sessionId` where
   conflict code read `session`.
+- PASS: after the knowledge base was committed, a new OMP session loaded the
+  committed state from its injected brief with no tool calls and could quote
+  `Last verified commit: 3bbaaf8`.
 - Shutdown journal/handoff/index writes moved to `agent_end`; the 2s
   `session_shutdown` handler now only fires a non-awaited ownership release.
 - Still unverified: subagent warning-only behavior and interactive TUI `/exit`

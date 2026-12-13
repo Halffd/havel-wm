@@ -5,6 +5,7 @@ Full transcripts stay in OMP's session store; these are selective summaries.
 
 | Updated | Session | Summary |
 |---|---|---|
+| 2026-12-13T12:25:39.994Z | [Session 01a26f5a-438b-77e3-91dd-059f079d6885](2026-12-13-01a26f5a-438b-77e3-91dd-059f079d6885.md) | Last verified commit: `3bbaaf8` - add shared project knowledge base for omp sessions (parent `df3ea6b` - integrate havel scheduler callbacks) |
 | 2026-12-13T12:12:20.224Z | [Session 01a26f4f-ab70-7105-bdc9-9d822f6082f5](2026-12-13-01a26f4f-ab70-7105-bdc9-9d822f6082f5.md) | The edit was blocked. Block reason reported verbatim:  ``` Project KB ownership conflict. - HARD: .omp/knowledge/verification/conflict-scratch-2.txt is claimed by verify-agent-bloc ... [truncated 703 chars] |
 | 2026-12-13T12:09:20.293Z | [Session 01a26f4a-870a-702a-ba54-ad106e6c636b](2026-12-13-01a26f4a-870a-702a-ba54-ad106e6c636b.md) | _None._ |
 | 2026-12-13T12:10:18.948Z | [Session 01a17202-6c32-7096-882d-a06f548118aa](2026-12-13-01a17202-6c32-7096-882d-a06f548118aa.md) | _None._ |
