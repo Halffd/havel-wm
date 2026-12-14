@@ -679,7 +679,77 @@ if(HAVEL_EMBED_AVAILABLE)
             "${HAVEL_CORE_LIB}")
     endif()
 
-    target_compile_definitions(${PROJECT_NAME} PRIVATE HAVE_HAVEL_LANG)
+    set(_havel_archive_dir_for_plugins "${_havel_selected_archive_dir}/modules")
+    if(NOT EXISTS "${_havel_archive_dir_for_plugins}")
+        # Sibling builds put the plugin .so files in <build>/modules.
+        set(_havel_archive_dir_for_plugins "${_havel_selected_archive_dir}")
+    endif()
+    # A plugin .so built against a different libffi SONAME (or any other
+    # absent dependency) dlopens fine but fails to load at runtime with a
+    # confusing "Failed to load native extension". Check the NEEDED
+    # libffi SONAME against what this host actually has and warn with the
+    # exact rebuild command.
+    foreach(_plugin "${_havel_archive_dir_for_plugins}/havel_mod_ffi.so")
+        if(EXISTS "${_plugin}")
+            execute_process(
+                COMMAND readelf -d "${_plugin}"
+                OUTPUT_VARIABLE _plugin_dyn
+                RESULT_VARIABLE _readelf_rc)
+            if(_readelf_rc EQUAL 0)
+                string(REGEX MATCH "libffi\\.so\\.[0-9]+" _plugin_soname "${_plugin_dyn}")
+                if(_plugin_soname)
+                    string(REPLACE "libffi.so." "" _plugin_ver "${_plugin_soname}")
+                    find_library(HAVEL_PLUGIN_LIBFFI NAMES "libffi.so.${_plugin_ver}")
+                    if(NOT HAVEL_PLUGIN_LIBFFI)
+                        message(WARNING
+                            "Havel-native-plugin-libffi-mismatch: ${_plugin} needs "
+                            "libffi.so.${_plugin_ver}, not present on this host "
+                            "(${FFI_LIBRARY_DIR}/libffi.so.*). The ffi module "
+                            "plugin will fail to load at runtime. Rebuild the "
+                            "plugin against the system libffi:\n"
+                            "  make -C ${_havel_selected_archive_dir} havel_mod_ffi\n"
+                            "or point HAVEL_ARCHIVE_DIR at a build tree whose "
+                            "plugins match this host's libffi (for example a "
+                            "build-debug tree built from source, not a copied "
+                            "build-native tree).")
+                    endif()
+                endif()
+            endif()
+        endif()
+    endforeach()
+    # The native module plugins validate the loading host against the
+    # HAVEL_MODULE_BUILD_ID the dependency's build stamped into them
+    # (MD5 of its ABI headers, CMakeLists.txt of the monorepo). The embed
+    # host must compute the SAME id from the SAME headers or every
+    # havel_mod_*.so is rejected as stale (sys/env/ffi all fail to load).
+    set(_havel_abi_headers
+        "${_havel_source_dir}/src/havel-lang/compiler/vm/VM.hpp"
+        "${_havel_source_dir}/src/havel-lang/compiler/vm/VMApi.hpp"
+        "${_havel_source_dir}/src/havel-lang/compiler/vm/VMInternals.hpp"
+        "${_havel_source_dir}/src/havel-lang/compiler/vm/CallFrame.hpp"
+        "${_havel_source_dir}/src/havel-lang/core/Value.hpp"
+        "${_havel_source_dir}/src/havel-lang/compiler/runtime/RuntimeSupport.hpp"
+        "${_havel_source_dir}/src/c/ModulePlugin.h"
+    )
+    set(_havel_abi_src "")
+    foreach(_hdr ${_havel_abi_headers})
+        if(EXISTS "${_hdr}")
+            file(READ "${_hdr}" _hdr_content)
+            string(APPEND _havel_abi_src "${_hdr_content}")
+        endif()
+    endforeach()
+    string(MD5 _havel_abi_md5 "${_havel_abi_src}")
+    string(SUBSTRING "${_havel_abi_md5}" 0 8 _havel_module_build_id)
+    target_compile_definitions(${PROJECT_NAME} PRIVATE
+        HAVE_HAVEL_LANG
+        # The embed VM resolves script modules (use compositor, use
+        # window, ...) against the monorepo's modules tree. The
+        # dependency's own build defines this relative to its source;
+        # here it points at the selected dependency's source root.
+        "HAVEL_MODULES_PATH=\"${_havel_source_dir}/modules\""
+        "HAVEL_MODULES_SO_PATH=\"${_havel_archive_dir_for_plugins}\""
+        "HAVEL_MODULE_BUILD_ID=0x${_havel_module_build_id}"
+    )
     # The shell projection is ShellWindowManager, distinct from the
     # monorepo's havel::WindowManager. Duplicate definitions are link errors.
     # Release sibling archives contain LLVM ThinLTO bitcode. GNU ld cannot
@@ -688,6 +758,17 @@ if(HAVEL_EMBED_AVAILABLE)
     if(CMAKE_CXX_COMPILER_ID MATCHES "Clang")
         target_link_options(${PROJECT_NAME} PRIVATE -fuse-ld=lld)
     endif()
+    # The embed loads the dependency's native module plugins
+    # (havel_mod_<name>.so, HAVEL_MODULES_SO_PATH). They resolve VM
+    # symbols from the main executable at dlopen time - same recipe as
+    # the monorepo's own `havel` target (ENABLE_EXPORTS +
+    # --export-dynamic + --no-gc-sections; visibility=hidden +
+    # gc-sections strips exactly the symbols the plugins need).
+    set_target_properties(${PROJECT_NAME} PROPERTIES ENABLE_EXPORTS ON)
+    target_link_options(${PROJECT_NAME} PRIVATE
+        -Wl,--export-dynamic
+        -Wl,--no-gc-sections
+    )
     target_include_directories(${PROJECT_NAME} PRIVATE
         "${HAVEL_CAPI_INCLUDE_DIR}"
         "${_havel_source_dir}/src"

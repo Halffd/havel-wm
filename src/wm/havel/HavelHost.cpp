@@ -7,6 +7,9 @@
 #include <Logger.h>
 #include <havel.h>
 #include <havel_cpp.hpp>
+#include <dl/Loader.hpp>
+#include <havel-lang/compiler/vm/VMApi.hpp>
+#include <havel-lang/runtime/ModuleLoader.hpp>
 #include <havel-lang/runtime/concurrency/Scheduler.hpp>
 #include <havel-lang/runtime/execution/ExecutionEngine.hpp>
 #include <cstdio>
@@ -1523,6 +1526,15 @@ bool HavelHost::init(Server* server) {
         m_lastError = "havel_newstate failed";
         return false;
     }
+    // Script modules (use compositor, use window, modules/app/*) resolve
+    // against the monorepo's modules tree; the C API state starts with no
+    // search paths (HavelEngine's installer never runs on this path).
+#ifdef HAVEL_MODULES_PATH
+    havel_add_search_path(m_H, HAVEL_MODULES_PATH "/lang");
+    havel_add_search_path(m_H, HAVEL_MODULES_PATH "/std");
+    havel_add_search_path(m_H, HAVEL_MODULES_PATH "/app");
+    havel_add_search_path(m_H, HAVEL_MODULES_PATH);
+#endif
 
     m_vm = havel_cpp_vm(m_H);
     if (!m_vm) {
@@ -1531,6 +1543,33 @@ bool HavelHost::init(Server* server) {
         m_H = nullptr;
         return false;
     }
+#ifdef HAVEL_MODULES_SO_PATH
+    // Native module plugins (sys, env, ffi, shell, ...): dlopened
+    // havel_mod_<name>.so files built alongside the dependency. Needs
+    // the VM bridge pointer, hence after havel_cpp_vm above.
+    m_vm->moduleLoader().addModuleSoPath(HAVEL_MODULES_SO_PATH);
+
+    // Preload the EAGER plugins the way Modules::installStdLib does for
+    // the engine path: their register_fn publishes the sys.* / shell.*
+    // / ffi.* host functions that script modules (modules/std/env.hv
+    // wraps sys.env, etc.) call at load time. Without this the first
+    // `use env` fails with "Unknown member 'env' on module namespace
+    // 'sys'" - the source module resolved, its host fns didn't exist.
+    {
+        static havel::Loader pluginLoader;
+        pluginLoader.addModulePaths();
+        pluginLoader.addSearchPath(HAVEL_MODULES_SO_PATH);
+        m_vm->setPluginLoader(&pluginLoader);
+        havel::compiler::VMApi api(*m_vm);
+        for (auto& mod : pluginLoader.scanModules()) {
+            if (!mod.eager) continue;
+            if (auto plugin = pluginLoader.loadModulePlugin(mod.name)) {
+                havel::compiler::VM::HostModuleScope scope(*m_vm, mod.name);
+                plugin->register_fn(static_cast<void*>(&api));
+            }
+        }
+    }
+#endif
     auto& scheduler = compiler::Scheduler::instance();
     m_vm->setScheduler(&scheduler);
     scheduler.start();

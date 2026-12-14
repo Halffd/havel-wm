@@ -3214,6 +3214,11 @@ int Server::collectIpcFds(int* out, int max) {
 #ifdef HAVE_HAVEL_LANG
 bool Server::initHavelHost() {
     if (m_havelHost && m_havelHost->isInitialized()) return true;
+    // Scripts (config.hv, modules/app/window.hv's backend detection)
+    // read this to branch on the compositor: display.isWayland plus
+    // HAVEL_WM=1 means the wm.* primitives are live. Set before the VM
+    // starts so even boot-time evaluation sees it.
+    setenv("HAVEL_WM", "1", 1);
     if (!m_havelHost) {
         m_havelHost = std::make_unique<HavelHost>();
     }
