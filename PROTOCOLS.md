@@ -193,7 +193,9 @@ wlrctl output HDMI-A-1 dpms on
 
 ### ✅ wlr-server-decoration
 **Status:** Implemented  
-**Purpose:** Legacy server decoration protocol
+**Purpose:** Legacy server decoration protocol. The manager's initial default
+is SSD, preventing GTK/KDE clients from drawing a second CSD titlebar. Verified
+with `nemo`: one titlebar and exit 0 on compositor close.
 
 ---
 

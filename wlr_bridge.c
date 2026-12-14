@@ -3826,8 +3826,15 @@ havel_wlr_server_t* havel_wlr_create(void) {
     }
 
     // Create XDG decoration manager (for server-side window decorations)
-    wlr_server_decoration_manager_create(server->display);
-    LOG_INFO("[Decoration] server_decoration_manager created");
+    struct wlr_server_decoration_manager *kde_decoration_manager =
+        wlr_server_decoration_manager_create(server->display);
+    if (kde_decoration_manager) {
+        // GTK/KDE clients otherwise accept the protocol's initial NONE mode
+        // and draw CSD underneath our SSD titlebar (observed with nemo).
+        wlr_server_decoration_manager_set_default_mode(kde_decoration_manager,
+            WLR_SERVER_DECORATION_MANAGER_MODE_SERVER);
+    }
+    LOG_INFO("[Decoration] server_decoration_manager created (default SSD)");
     server->xdg_decoration_manager = wlr_xdg_decoration_manager_v1_create(server->display);
     if (server->xdg_decoration_manager) {
         server->new_toplevel_decoration.notify = server_new_toplevel_decoration;

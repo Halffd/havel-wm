@@ -2,10 +2,10 @@
 
 Updated: 2026-12-14 (Phase One XWayland native fixes verified)
 Branch: `master` (tracks `origin/master`)
-HEAD: `cb04f7fbc6` - fix XWayland keyboard and resize delivery
-Last runtime verification: working tree after `cb04f7fbc6` - XWayland regression
-9/9; two-output monitor/geometry probe passed; `foot` xdg-decoration renders one
-SSD titlebar and tears down without assertions; focused native unit tests passed
+HEAD: `0c5a00e983` - support xdg decoration server mode
+Last runtime verification: working tree after `0c5a00e983` - XWayland 9/9;
+two-output geometry passed; `foot` and `nemo` each render one SSD titlebar;
+Nemo exits 0 on close. Nemo content artifact remains open as B-004
 Repository: `/mnt/nfs-repos/havel/havel-wm`
 
 ## Ground truth
@@ -52,9 +52,9 @@ session summary `sessions/2026-12-12-01a252aa-*.md` captured that work session.
   on 2026-12-14. Active scope remains Phase One native stability only.
 - XWayland programmatic activation, keyboard press/release and resized-buffer
   rendering are fixed and verified. Decoration teardown passed without a code
-  change. Two-output startup/geometry also passed, and xdg-decoration-v1 now
-  prevents duplicate CSD/SSD titlebars in `foot`. Next work is broader real-client,
-  input and workspace acceptance.
+  change. Two-output startup/geometry also passed. xdg-decoration-v1 and the
+  KDE default now prevent duplicate CSD/SSD titlebars in `foot` and `nemo`.
+  Next work is broader real-client, input and workspace acceptance.
   Runtime/API/plugin architectural migrations remain paused.
 - `df3ea6b` integrated the existing VM Scheduler/ExecutionEngine and persistent
   hotkey callbacks. `ce5ff96` added a partial 14-primitive `wm.*` adapter for the

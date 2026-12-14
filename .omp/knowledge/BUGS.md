@@ -41,10 +41,21 @@ failures by weakening tests or deleting checks.
   or the user's extensions from this repo. Fix by updating/removing the user
   extensions if desired.
 
+### B-004 - Nemo content contains an unexplained black prompt-shaped artifact
+
+- Evidence (2026-12-14): both pre/post KDE-default-fix Nemo captures show a
+  black rectangle with a shell-like prompt in the file-list area. The window
+  otherwise renders and closes normally, and the SSD duplication is fixed.
+- Impact: visual corruption in a real file-manager workload; cause unknown.
+  Do not classify it as a decoration fix or a terminal test artifact without
+  tracing its source.
+- Next: reproduce with a clean Nemo profile and inspect whether the rectangle
+  belongs to an embedded Nemo extension/widget, another surface, or damage.
+
 ## Verification gaps
 
-- No current build result is recorded in this knowledge base for the uncommitted
-  `HavelHost`/`CMakeLists.txt` work. Record exact commands and output before
-  claiming it works.
-- Runtime probes under `tests/runtime/` require a live Wayland session and were
-  not run here.
+- Real DRM output hotplug/unplug, direct scanout transitions, hardware/software
+  cursor transitions, and physical input have not been exercised in this phase.
+- Browser/media-player/dialog workflows and full multi-window daily-driver
+  acceptance remain open. Headless XWayland, two-output, foot and Nemo probes
+  are evidence only for the paths they exercised.
