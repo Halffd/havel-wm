@@ -50,6 +50,7 @@ static uint64_t get_monotonic_time_ms(void) {
 #include <wlr/types/wlr_xdg_output_v1.h>
 #include <wlr/types/wlr_output_management_v1.h>
 #include <wlr/types/wlr_server_decoration.h>
+#include <wlr/types/wlr_xdg_decoration_v1.h>
 #include <wlr/types/wlr_xdg_activation_v1.h>
 #include <wlr/types/wlr_primary_selection_v1.h>
 #include <wlr/types/wlr_screencopy_v1.h>
@@ -168,6 +169,7 @@ static void server_new_input(struct wl_listener *listener, void *data);
 static void server_new_virtual_keyboard(struct wl_listener *listener, void *data);
 static void server_new_capture_session(struct wl_listener *listener, void *data);
 static void server_new_layer_surface(struct wl_listener *listener, void *data);
+static void server_new_toplevel_decoration(struct wl_listener *listener, void *data);
 static void handle_pointer_constraint(struct wl_listener *listener, void *data);
 static void seat_request_set_selection(struct wl_listener *listener, void *data);
 static void seat_request_set_primary_selection(struct wl_listener *listener, void *data);
@@ -200,6 +202,8 @@ struct havel_wlr_server {
     struct wlr_xdg_shell *xdg_shell;
     struct wl_listener new_xdg_toplevel;
     struct wl_listener new_xdg_surface;
+    struct wlr_xdg_decoration_manager_v1 *xdg_decoration_manager;
+    struct wl_listener new_toplevel_decoration;
 
     // Overlay scene layer (for Alt-Tab, Overview, etc.)
     struct wlr_scene_tree *overlay_layer;
@@ -414,6 +418,14 @@ struct havel_keyboard {
 enum havel_view_kind {
     HAVEL_VIEW_XDG = 0x58444756,      // "XDGV"
     HAVEL_VIEW_XWAYLAND = 0x58574C56, // "XWLV"
+};
+
+struct havel_xdg_decoration {
+    struct wlr_xdg_toplevel_decoration_v1 *decoration;
+    struct wl_listener request_mode;
+    struct wl_listener destroy;
+    struct wl_listener commit;
+    bool commit_linked;
 };
 
 struct havel_xdg_view {
@@ -1398,6 +1410,61 @@ static void xdg_view_handle_destroy(struct wl_listener *listener, void *data) {
     struct havel_xdg_view *view = wl_container_of(listener, view, destroy);
     (void)data;
     xdg_view_cleanup(view);
+}
+
+static void xdg_decoration_apply_mode(struct havel_xdg_decoration *holder) {
+    // set_mode schedules an xdg configure and asserts before the first
+    // client commit has initialized the surface (observed with foot).
+    if (!holder->decoration->toplevel->base->initialized) return;
+    if (holder->commit_linked) {
+        wl_list_remove(&holder->commit.link);
+        holder->commit_linked = false;
+    }
+    wlr_xdg_toplevel_decoration_v1_set_mode(holder->decoration,
+        WLR_XDG_TOPLEVEL_DECORATION_V1_MODE_SERVER_SIDE);
+}
+
+static void xdg_decoration_initial_commit(struct wl_listener *listener, void *data) {
+    (void)data;
+    struct havel_xdg_decoration *holder = wl_container_of(listener, holder, commit);
+    xdg_decoration_apply_mode(holder);
+}
+
+static void xdg_decoration_request_mode(struct wl_listener *listener, void *data) {
+    (void)data;
+    struct havel_xdg_decoration *holder = wl_container_of(listener, holder, request_mode);
+    xdg_decoration_apply_mode(holder);
+}
+
+static void xdg_decoration_destroy(struct wl_listener *listener, void *data) {
+    (void)data;
+    struct havel_xdg_decoration *holder = wl_container_of(listener, holder, destroy);
+    wl_list_remove(&holder->request_mode.link);
+    wl_list_remove(&holder->destroy.link);
+    if (holder->commit_linked) wl_list_remove(&holder->commit.link);
+    free(holder);
+}
+
+static void server_new_toplevel_decoration(struct wl_listener *listener, void *data) {
+    (void)listener;
+    struct wlr_xdg_toplevel_decoration_v1 *decoration = data;
+    struct havel_xdg_decoration *holder = calloc(1, sizeof(*holder));
+    if (!holder) {
+        LOG_WARN("[Decoration] allocation failed; decoration request cannot be tracked");
+        return;
+    }
+    holder->decoration = decoration;
+    holder->request_mode.notify = xdg_decoration_request_mode;
+    wl_signal_add(&decoration->events.request_mode, &holder->request_mode);
+    holder->destroy.notify = xdg_decoration_destroy;
+    wl_signal_add(&decoration->events.destroy, &holder->destroy);
+    if (!decoration->toplevel->base->initialized) {
+        holder->commit.notify = xdg_decoration_initial_commit;
+        wl_signal_add(&decoration->toplevel->base->surface->events.commit,
+                      &holder->commit);
+        holder->commit_linked = true;
+    }
+    xdg_decoration_apply_mode(holder);
 }
 
 static void server_new_xdg_toplevel(struct wl_listener *listener, void *data) {
@@ -3761,6 +3828,13 @@ havel_wlr_server_t* havel_wlr_create(void) {
     // Create XDG decoration manager (for server-side window decorations)
     wlr_server_decoration_manager_create(server->display);
     LOG_INFO("[Decoration] server_decoration_manager created");
+    server->xdg_decoration_manager = wlr_xdg_decoration_manager_v1_create(server->display);
+    if (server->xdg_decoration_manager) {
+        server->new_toplevel_decoration.notify = server_new_toplevel_decoration;
+        wl_signal_add(&server->xdg_decoration_manager->events.new_toplevel_decoration,
+                      &server->new_toplevel_decoration);
+        LOG_INFO("[Decoration] xdg-decoration-v1 manager created (SSD mode)");
+    }
 
     // Create XDG activation manager (for window activation/urgency hints)
     wlr_xdg_activation_v1_create(server->display);

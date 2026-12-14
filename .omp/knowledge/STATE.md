@@ -2,9 +2,10 @@
 
 Updated: 2026-12-14 (Phase One XWayland native fixes verified)
 Branch: `master` (tracks `origin/master`)
-HEAD: `2c4354172c` - refresh phase zero architecture recovery map
-Last runtime verification: working tree after `2c4354172c` - XWayland regression
-9/9 checks passed; keybinding/window-rule tests passed; scene graph 11/11 passed
+HEAD: `cb04f7fbc6` - fix XWayland keyboard and resize delivery
+Last runtime verification: working tree after `cb04f7fbc6` - XWayland regression
+9/9; two-output monitor/geometry probe passed; `foot` xdg-decoration renders one
+SSD titlebar and tears down without assertions; focused native unit tests passed
 Repository: `/mnt/nfs-repos/havel/havel-wm`
 
 ## Ground truth
@@ -51,7 +52,9 @@ session summary `sessions/2026-12-12-01a252aa-*.md` captured that work session.
   on 2026-12-14. Active scope remains Phase One native stability only.
 - XWayland programmatic activation, keyboard press/release and resized-buffer
   rendering are fixed and verified. Decoration teardown passed without a code
-  change. Next work is broader output, real-client, input and workspace acceptance.
+  change. Two-output startup/geometry also passed, and xdg-decoration-v1 now
+  prevents duplicate CSD/SSD titlebars in `foot`. Next work is broader real-client,
+  input and workspace acceptance.
   Runtime/API/plugin architectural migrations remain paused.
 - `df3ea6b` integrated the existing VM Scheduler/ExecutionEngine and persistent
   hotkey callbacks. `ce5ff96` added a partial 14-primitive `wm.*` adapter for the

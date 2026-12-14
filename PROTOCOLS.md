@@ -182,10 +182,12 @@ wlrctl output HDMI-A-1 dpms on
 - Minimize/maximize/close buttons
 
 **Modes:**
-- `server-side` - Compositor draws decorations
-- `client-side` - Application draws decorations
+- `server-side` - Compositor draws decorations; initial and subsequent client
+  mode requests are answered with SSD.
+- `client-side` - Not selected by the compositor today.
 
-**Used by:** GTK, Qt, most desktop apps
+**Used by:** GTK, Qt, foot and other xdg-decoration clients. Verified with
+`foot`: a single SSD titlebar, no duplicate CSD titlebar, and clean teardown.
 
 ---
 
