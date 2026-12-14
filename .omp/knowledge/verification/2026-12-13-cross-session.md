@@ -151,6 +151,31 @@ No tools were available to the model in this run. Evidence:
 `evidence/session-e-post-commit.jsonl`. This proves automatic context loading
 of the committed state in a new session.
 
+## 7. Subagent warning-only conflict path
+
+The `tool_call` hook is supposed to block only main sessions on a hard
+conflict. A subagent of the claiming session must still get the warning, because
+the parent's claim would otherwise strand its own children. This branch was not
+covered by the OMP session tests above (D5 exercised a main session only).
+
+`verification/subagent-conflict.test.ts` loads the real hook module, creates one
+short-lived claim for `conflict-scratch-subagent.txt`, invokes the registered
+`tool_call` handler twice (kind `sub` and kind `main`), then deletes the claim.
+It writes no repository files.
+
+```
+$ bun .omp/knowledge/verification/subagent-conflict.test.ts
+PASS: subagent gets additionalContext
+PASS: subagent is not hard-blocked
+PASS: subagent context names the owner
+PASS: main session is blocked
+PASS: main block reason mentions HARD
+exit=0
+no leftover claim in tasks.json
+```
+
+Evidence: `evidence/subagent-conflict-test.txt`.
+
 ## What is verified, exactly
 
 - PASS: A recorded a decision; B retrieved it in a separate session and
@@ -160,10 +185,13 @@ of the committed state in a new session.
 - PASS: lifecycle commands and stale-claim `gc`.
 - PASS: a new post-commit session loaded the committed state from the injected
   brief with no tool calls. Evidence: `evidence/session-e-post-commit.jsonl`.
+- PASS: the hook's subagent branch warns instead of blocking, while the main
+  branch still returns a HARD block. Evidence:
+  `evidence/subagent-conflict-test.txt`.
 - FAILED ATTEMPTS (not counted as passes): D3/D4 aborted during OMP startup
   before the model ran.
-- NOT VERIFIED: subagent warning-only behavior, multi-machine contention, and
-  interactive TUI `/exit` handoff. These need a follow-up session.
+- NOT VERIFIED: multi-machine contention and interactive TUI `/exit` handoff.
+  These need a follow-up session.
 
 ## Reproduce
 

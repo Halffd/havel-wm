@@ -1,0 +1,11 @@
+# subagent warning-only conflict path
+# date: 2026-12-14T12:13:52Z
+# command: bun .omp/knowledge/verification/subagent-conflict.test.ts
+
+PASS: subagent gets additionalContext
+PASS: subagent is not hard-blocked
+PASS: subagent context names the owner
+PASS: main session is blocked
+PASS: main block reason mentions HARD
+
+exit=0
