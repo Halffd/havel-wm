@@ -1,7 +1,7 @@
 # havel-wm — Phase Zero architecture recovery map
 
-Status: **DRAFT for owner approval, refreshed 2026-12-13**. No feature or
-architectural migration is authorized by this document before that approval.
+Status: **APPROVED 2026-12-14**. The owner selected Phase One native stability
+only. Runtime/API/plugin architectural migrations remain outside that boundary.
 
 Evidence baseline: havel-wm `f3410c6`, Havel `1e6be3a964`, plus the current
 uncommitted module-search/native-plugin loading changes in `CMakeLists.txt`,
@@ -170,13 +170,14 @@ third UI framework is permitted.
 
 Priority follows user impact, not test count.
 
-1. **XWayland resize renders stale content.** Observed 2026-12-04: X pixmap
-   resized correctly while the compositor retained the original buffer
-   (`docs/XWAYLAND_CHECKLIST.md`, live verification round). Not rerun today.
-2. **Wayland-injected keys do not reach the focused X client.** Same evidence;
-   direct-X injection worked. Not rerun today.
-3. **Ghost decoration strip remains after X-window close.** Same evidence;
-   decoration destruction ran but pixels persisted. Not rerun today.
+1. **XWayland stale resize: FIXED 2026-12-14.** Missing frame-done completion
+   blocked attachment of the resized buffer. Successful scene commits now send
+   frame-done; the focused regression renders 500x400 correctly.
+2. **Wayland-injected X keys: FIXED 2026-12-14.** Programmatic activation and
+   virtual-keyboard capability advertisement now deliver press and release.
+3. **Ghost decoration: NOT REPRODUCED in the 2026-12-14 focused probe.** Client
+   and decoration pixels are both removed after close. See
+   `docs/XWAYLAND_CHECKLIST.md` for evidence and remaining real-DRM gaps.
 4. **Model/native geometry is incomplete.** Historical native write fixes do
    not supply committed size to the model; decision 5 is not fully verified.
 5. **Startup black-screen history.** User-reported; headless runs do not prove
@@ -260,4 +261,4 @@ owner approval.
 - [x] Incorrect implementation boundaries and public API inconsistencies listed.
 - [x] Critical defects separated from unverified/historical evidence.
 - [x] Migration dependencies and established owner decisions preserved.
-- [ ] **Owner approves this map and the next execution boundary.**
+- [x] **Owner approved this map and Phase-One-first execution on 2026-12-14.**

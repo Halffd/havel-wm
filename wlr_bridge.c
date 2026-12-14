@@ -758,6 +758,9 @@ static void cpp_impl_view_focus(void* view) {
     } else if (kind == HAVEL_VIEW_XWAYLAND) {
         struct havel_xwayland_view *xwl = (struct havel_xwayland_view*)view;
         if (xwl->xsurface) {
+            // Keyboard enter alone does not activate the X window. Match
+            // the pointer-focus path so IPC/script focus also routes keys.
+            wlr_xwayland_surface_activate(xwl->xsurface, true);
             surface = xwl->xsurface->surface;
             view_server = xwl->server;
         }
@@ -2280,6 +2283,7 @@ static void output_frame(struct wl_listener *listener, void *data) {
     // Commit scene output using wlroots 0.20 API with cursor-centered zoom
     struct wlr_output_state state;
     wlr_output_state_init(&state);
+    bool frame_committed = false;
 
     // Output index for the zoom/lens paths (list order matches what
     // havel_wlr_set_zoom_for_output and the C++ side address).
@@ -2448,6 +2452,7 @@ static void output_frame(struct wl_listener *listener, void *data) {
                           output->output->name, output->zoom);
             } else {
                 output->committed_scale = target_scale;
+                frame_committed = true;
             }
         }
     } else if (scale_transition) {
@@ -2469,6 +2474,7 @@ static void output_frame(struct wl_listener *listener, void *data) {
                           output->output->name);
             } else {
                 output->committed_scale = 1.0f;
+                frame_committed = true;
             }
         }
     } else if (want_capture && cap_w > 0 && cap_h > 0 &&
@@ -2510,11 +2516,22 @@ static void output_frame(struct wl_listener *listener, void *data) {
         if (!wlr_output_commit_state(output->output, &state)) {
             LOG_ERROR("[FRAME] %s: output_commit_state failed (capture path)",
                       output->output->name);
+        } else {
+            frame_committed = true;
         }
     } else {
-        wlr_scene_output_commit(output->scene_output, &options);
+        frame_committed = wlr_scene_output_commit(output->scene_output, &options);
     }
     wlr_output_state_finish(&state);
+
+    // wlroots renders and commits the scene, but clients' frame callbacks
+    // are completed by the compositor. XWayland waits for this before it
+    // attaches a resized buffer; skipping it leaves the old buffer onscreen.
+    if (frame_committed) {
+        struct timespec now;
+        clock_gettime(CLOCK_MONOTONIC, &now);
+        wlr_scene_output_send_frame_done(output->scene_output, &now);
+    }
 
     // Honour a forced software cursor for outputs created after the switch.
     if (output->server->software_cursor_forced &&
@@ -3103,7 +3120,13 @@ static void server_new_keyboard(struct havel_wlr_server *server, struct wlr_inpu
     wl_signal_add(&device->events.destroy, &keyboard->destroy);
 
     wlr_seat_set_keyboard(server->seat, wlr_keyboard);
-    
+
+    // Virtual keyboards do not emit backend new_input. Advertise the
+    // keyboard here as well, or headless/XWayland clients see capabilities(0)
+    // and never create the wl_keyboard resource needed to receive keys.
+    wlr_seat_set_capabilities(server->seat,
+        WL_SEAT_CAPABILITY_POINTER | WL_SEAT_CAPABILITY_KEYBOARD);
+
     LOG_INFO("[INPUT] Keyboard added to seat");
 }
 

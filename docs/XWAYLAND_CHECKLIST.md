@@ -155,3 +155,34 @@ Fixes from this round live in `src/wm/core/CoreWindowManager.cpp`
 The two open XWayland bugs above need XWayland-protocol-level
 investigation (surface commit/buffer import and seat keyboard focus
 translation) and are recorded here so they are not re-discovered.
+
+## Native regression verification (2026-12-14)
+
+The focused `tests/runtime/xwayland_regression.py` harness now covers these
+historical defects with an isolated compositor, a real X client and framebuffer
+inspection. Run it with:
+
+```bash
+python3 tests/runtime/xwayland_regression.py build-pinned/bin/havel-wm
+```
+
+Final result: **9 checks passed, 0 failed**. The before/after captures were
+inspected, not only analyzed programmatically.
+
+- **Keyboard delivery: FIXED.** Programmatic focus now activates the X surface,
+  and keyboard capabilities are advertised from the shared physical/virtual
+  keyboard registration path. Previously the virtual-keyboard-only path left
+  XWayland with `wl_seat.capabilities(0)`, so it had no keyboard resource.
+  Press and release both reach the X client.
+- **Resize rendering: FIXED.** XWayland created the resized buffer but waited
+  for its initial frame callback before attaching it. Successful scene-output
+  commits now call `wlr_scene_output_send_frame_done`, including zoom and
+  capture branches. The rendered red bounds change from 300x200 to 500x400.
+- **Ghost decoration: NOT REPRODUCED in the current probe.** Unique blue
+  decoration pixels are present before close and absent afterwards. No
+  decoration code was changed for this historical report.
+- **WM_DELETE teardown: PASS.** The client exits and both client and decoration
+  pixels disappear.
+
+The real-DRM matrix and XWayland DnD gap remain open; this headless result is
+not a claim of daily-driver acceptance.

@@ -61,3 +61,26 @@ for the full 18 checks; without it, phase 6 is skipped.
 `foot`, `kitty` or `alacritty` (one of the three), `grim`, `python3`
 (+ Pillow), `wayland-scanner`, `wayland-client`. No display, no GPU —
 headless + pixman only.
+
+## Focused XWayland native regression
+
+`xwayland_regression.py` starts its own isolated compositor and X client. It
+checks programmatic activation, keyboard press/release delivery, rendered
+geometry after resize, WM_DELETE teardown, and removal of client/decoration
+pixels. No active desktop or hardware input is used.
+
+```bash
+python3 tests/runtime/xwayland_regression.py build-pinned/bin/havel-wm
+```
+
+The optional first argument selects the compositor binary. Temporary processes
+and files are removed by default. To retain logs and before/after captures for
+inspection, set an artifact directory:
+
+```bash
+HAVEL_TEST_ARTIFACTS=/tmp/xwayland-results \
+  python3 tests/runtime/xwayland_regression.py build-pinned/bin/havel-wm
+```
+
+`HAVEL_XWAYLAND_WAYLAND_DEBUG=1` additionally records the Wayland protocol
+trace and `_XWAYLAND_ALLOW_COMMITS` diagnostic.

@@ -1,9 +1,10 @@
 # Current state
 
-Updated: 2026-12-13 (Phase Zero architecture refresh)
+Updated: 2026-12-14 (Phase One XWayland native fixes verified)
 Branch: `master` (tracks `origin/master`)
-HEAD: `f3410c6` - record post-commit verification session
-Last runtime verification: `df3ea6b` - integrate havel scheduler callbacks
+HEAD: `2c4354172c` - refresh phase zero architecture recovery map
+Last runtime verification: working tree after `2c4354172c` - XWayland regression
+9/9 checks passed; keybinding/window-rule tests passed; scene graph 11/11 passed
 Repository: `/mnt/nfs-repos/havel/havel-wm`
 
 ## Ground truth
@@ -46,24 +47,27 @@ session summary `sessions/2026-12-12-01a252aa-*.md` captured that work session.
 
 ## Active work
 
-- Phase Zero architecture recovery refresh: `docs/ARCHITECTURE_MAP.md` now
-  covers the current Havel/compositor implementations and all 87 registered host
-  names. It awaits owner approval. No feature or architectural changes are
-  authorized before that approval.
+- Phase Zero recovery map `docs/ARCHITECTURE_MAP.md` was approved by the owner
+  on 2026-12-14. Active scope remains Phase One native stability only.
+- XWayland programmatic activation, keyboard press/release and resized-buffer
+  rendering are fixed and verified. Decoration teardown passed without a code
+  change. Next work is broader output, real-client, input and workspace acceptance.
+  Runtime/API/plugin architectural migrations remain paused.
 - `df3ea6b` integrated the existing VM Scheduler/ExecutionEngine and persistent
   hotkey callbacks. `ce5ff96` added a partial 14-primitive `wm.*` adapter for the
   dual-backend `modules/app/window.hv`; this is not a completed Window migration.
-- The uncommitted `CMakeLists.txt`, `Server.cpp`, and `HavelHost.cpp` changes add
-  Havel module search paths and native module-plugin loading. No build/test result
-  has been recorded for those exact uncommitted changes.
+- The uncommitted `CMakeLists.txt`, `Server.cpp`, and `HavelHost.cpp` module
+  loading changes were independently verified by `module-load-proof` on
+  2026-12-14: default and override builds passed, module imports resolved, and
+  the listed unit binaries passed. See `.omp/knowledge/verification/`.
 
 ## Next proof required
 
-1. Obtain owner approval of the implementation-backed recovery map and the
-   Phase-One-first execution boundary.
+1. Verify startup, outputs, frame scheduling, real-client lifecycle, input and
+   workspaces beyond the focused XWayland regression; record real-DRM gaps.
 2. Keep Phase One compositor stability ahead of further adapter expansion.
-3. Build the exact current tree and run the relevant unit binaries before claiming
-   the in-flight module-loading work works; record commands and summaries.
+3. Preserve the independent module-load verification record; rerun its focused
+   checks after any later module-loading changes.
 4. Run real Wayland/DRM and application interaction acceptance tests where
    available; historical headless harness totals are not current daily-driver proof.
 
