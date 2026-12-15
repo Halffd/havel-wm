@@ -1,11 +1,11 @@
 # Current state
 
-Updated: 2026-12-14 (Phase One XWayland native fixes verified)
+Updated: 2026-12-15 (Phase One native input and decoration fixes verified)
 Branch: `master` (tracks `origin/master`)
-HEAD: `0c5a00e983` - support xdg decoration server mode
-Last runtime verification: working tree after `0c5a00e983` - XWayland 9/9;
-two-output geometry passed; `foot` and `nemo` each render one SSD titlebar;
-Nemo exits 0 on close. Nemo content artifact remains open as B-004
+HEAD: `aa67609606` - default KDE decorations to server mode
+Last runtime verification: working tree after `aa67609606` - XWayland 10/10;
+Firefox Ctrl+T opens a new tab and exits 0; two-output geometry passed;
+foot/nemo render one SSD titlebar. Nemo content artifact remains open as B-004
 Repository: `/mnt/nfs-repos/havel/havel-wm`
 
 ## Ground truth
@@ -54,7 +54,9 @@ session summary `sessions/2026-12-12-01a252aa-*.md` captured that work session.
   rendering are fixed and verified. Decoration teardown passed without a code
   change. Two-output startup/geometry also passed. xdg-decoration-v1 and the
   KDE default now prevent duplicate CSD/SSD titlebars in `foot` and `nemo`.
-  Next work is broader real-client, input and workspace acceptance.
+  Virtual XKB modifiers now reach native and X clients: Firefox Ctrl+T opens a
+  new tab and exits 0, and the X regression reports ControlMask. Next work is
+  media/dialog workflows and broader workspace acceptance.
   Runtime/API/plugin architectural migrations remain paused.
 - `df3ea6b` integrated the existing VM Scheduler/ExecutionEngine and persistent
   hotkey callbacks. `ce5ff96` added a partial 14-primitive `wm.*` adapter for the

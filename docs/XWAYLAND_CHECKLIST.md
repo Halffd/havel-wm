@@ -156,7 +156,7 @@ The two open XWayland bugs above need XWayland-protocol-level
 investigation (surface commit/buffer import and seat keyboard focus
 translation) and are recorded here so they are not re-discovered.
 
-## Native regression verification (2026-12-14)
+## Native regression verification (2026-12-14/15)
 
 The focused `tests/runtime/xwayland_regression.py` harness now covers these
 historical defects with an isolated compositor, a real X client and framebuffer
@@ -166,14 +166,15 @@ inspection. Run it with:
 python3 tests/runtime/xwayland_regression.py build-pinned/bin/havel-wm
 ```
 
-Final result: **9 checks passed, 0 failed**. The before/after captures were
+Final result: **10 checks passed, 0 failed**. The before/after captures were
 inspected, not only analyzed programmatically.
 
 - **Keyboard delivery: FIXED.** Programmatic focus now activates the X surface,
   and keyboard capabilities are advertised from the shared physical/virtual
   keyboard registration path. Previously the virtual-keyboard-only path left
   XWayland with `wl_seat.capabilities(0)`, so it had no keyboard resource.
-  Press and release both reach the X client.
+  Press and release both reach the X client. Virtual XKB modifiers are forwarded
+  to the seat after each key event; Ctrl+T arrives with X11 `ControlMask`.
 - **Resize rendering: FIXED.** XWayland created the resized buffer but waited
   for its initial frame callback before attaching it. Successful scene-output
   commits now call `wlr_scene_output_send_frame_done`, including zoom and

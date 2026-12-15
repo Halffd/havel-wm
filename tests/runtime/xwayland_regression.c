@@ -67,8 +67,8 @@ int main(void) {
             printf("%s\n", event.type == FocusIn ? "FOCUSIN" : "FOCUSOUT");
             fflush(stdout);
         } else if (event.type == KeyPress || event.type == KeyRelease) {
-            printf("%s %u\n", event.type == KeyPress ? "KEY" : "KEYUP",
-                   event.xkey.keycode);
+            printf("%s %u state=%u\n", event.type == KeyPress ? "KEY" : "KEYUP",
+                   event.xkey.keycode, event.xkey.state);
             fflush(stdout);
         } else if (event.type == ClientMessage &&
                    (Atom)event.xclient.message_type == protocols &&

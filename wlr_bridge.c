@@ -2970,6 +2970,20 @@ static void keyboard_handle_modifiers(struct wl_listener *listener, void *data) 
     wlr_seat_keyboard_notify_modifiers(keyboard->server->seat, &keyboard->keyboard->modifiers);
 }
 
+static void keyboard_notify_xkb_modifiers(struct havel_keyboard *keyboard) {
+    if (!keyboard->xkb_state) return;
+    // Virtual keyboards do not emit a separate modifiers event. Forward
+    // the state updated in keyboard_handle_key so clients see Ctrl/Alt/
+    // Meta rather than an unmodified keysym.
+    struct wlr_keyboard_modifiers modifiers = {
+        .depressed = xkb_state_serialize_mods(keyboard->xkb_state, XKB_STATE_MODS_DEPRESSED),
+        .latched = xkb_state_serialize_mods(keyboard->xkb_state, XKB_STATE_MODS_LATCHED),
+        .locked = xkb_state_serialize_mods(keyboard->xkb_state, XKB_STATE_MODS_LOCKED),
+        .group = xkb_state_serialize_layout(keyboard->xkb_state, XKB_STATE_LAYOUT_LOCKED),
+    };
+    wlr_seat_keyboard_notify_modifiers(keyboard->server->seat, &modifiers);
+}
+
 static void keyboard_handle_key(struct wl_listener *listener, void *data) {
     struct havel_keyboard *keyboard = wl_container_of(listener, keyboard, key);
     struct havel_wlr_server *server = keyboard->server;
@@ -3097,6 +3111,7 @@ static void keyboard_handle_key(struct wl_listener *listener, void *data) {
         if (!consumed) {
             wlr_seat_keyboard_notify_key(server->seat, event->time_msec, event->keycode, event->state);
         }
+        keyboard_notify_xkb_modifiers(keyboard);
         return;
     }
 
@@ -3127,6 +3142,7 @@ static void keyboard_handle_key(struct wl_listener *listener, void *data) {
                             keysym, key_char, utf8_buffer);
 
     wlr_seat_keyboard_notify_key(server->seat, event->time_msec, event->keycode, event->state);
+    keyboard_notify_xkb_modifiers(keyboard);
 }
 
 static void keyboard_handle_destroy(struct wl_listener *listener, void *data) {

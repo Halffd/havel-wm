@@ -25,6 +25,9 @@ CLIENT_COLOR = (255, 0, 0)
 DECORATION_COLOR = (0, 0, 255)
 A_EVDEV = 30  # evdev KEY_A, accepted by io.injectKey.
 A_X11 = A_EVDEV + 8  # X11 keycode reported by the X client.
+T_EVDEV = 20
+T_X11 = T_EVDEV + 8
+CONTROL_MASK = 4  # X11 ControlMask, expected on the injected Ctrl+T press.
 
 
 class Probe:
@@ -141,6 +144,10 @@ class Probe:
         self.rpc("havel_run", {"source": f"io.injectKey({A_EVDEV}, true)"})
         self.rpc("havel_run", {"source": f"io.injectKey({A_EVDEV}, false)"})
 
+    def inject_ctrl_t(self):
+        for code, pressed in ((29, True), (T_EVDEV, True), (T_EVDEV, False), (29, False)):
+            self.rpc("havel_run", {"source": f"io.injectKey({code}, {str(pressed).lower()})"})
+
     def capture(self, name):
         path = self.artifacts / name
         env = os.environ.copy()
@@ -193,6 +200,12 @@ class Probe:
             self.inject_a()
             later_arrived = self.wait_for("later X key", lambda: f"KEY {A_X11}" in self.client_log_path.read_text(), timeout=5)
             print(f"DIAG: later key after virtual-keyboard initialization observed={later_arrived}", flush=True)
+
+        self.inject_ctrl_t()
+        ctrl_t_arrived = self.wait_for(
+            "Ctrl+T with ControlMask", lambda: f"KEY {T_X11} state={CONTROL_MASK}" in self.client_log_path.read_text(), timeout=5)
+        self.check("virtual Ctrl+T reaches X client with ControlMask", ctrl_t_arrived,
+                   f"expected KEY {T_X11} state={CONTROL_MASK}")
 
         self.rpc("resize", {"id": window["id"], "w": RESIZED_SIZE[0], "h": RESIZED_SIZE[1]})
         configured = self.wait_for(
