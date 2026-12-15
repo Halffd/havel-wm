@@ -510,6 +510,9 @@ void Server::onViewDestroyed(View* view) {
     if (!view) return;
 
     LOG_INFO("View destroyed");
+    const Window* focusedWindow = m_coreWindowManager.getFocusedWindow();
+    const bool wasFocused = getFocusedView() == view ||
+        (focusedWindow && focusedWindow->view() == view);
 
     // Broadcast window destroyed event via IPC
     if (m_ipcServer) {
@@ -542,6 +545,17 @@ void Server::onViewDestroyed(View* view) {
     auto* ws = m_workspaces[view->workspaceId()].get();
     if (ws) {
         ws->removeView(view);
+    }
+
+    if (wasFocused && ws) {
+        auto remaining = ws->mappedViews();
+        if (!remaining.empty()) {
+            View* next = remaining.back();
+            // Keep the shell model and the native seat in agreement after
+            // an abrupt client exit, not only after an orderly close.
+            m_coreWindowManager.focusWindow(next->windowId());
+            focusView(next);
+        }
     }
 
     if (m_grab.view == view) {

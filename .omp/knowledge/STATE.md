@@ -2,10 +2,10 @@
 
 Updated: 2026-12-15 (Phase One native input and decoration fixes verified)
 Branch: `master` (tracks `origin/master`)
-HEAD: `4a10a5d0da` - forward virtual keyboard modifiers
-Last runtime verification: working tree after `4a10a5d0da` - XWayland 10/10;
-committed-size maximize/restore no longer requests 0x0; workspace/focus/state
-transitions passed; Firefox Ctrl+T, mpv playback and Zenity dialog verified
+HEAD: `8cdaadc97a` - synchronize committed window geometry
+Last runtime verification: working tree after `8cdaadc97a` - XWayland 10/10;
+committed-size restore fixed; workspace/state transitions passed; abrupt SIGKILL
+removes the client and restores focus to the surviving dialog without assertions
 Repository: `/mnt/nfs-repos/havel/havel-wm`
 
 ## Ground truth
@@ -58,6 +58,7 @@ session summary `sessions/2026-12-12-01a252aa-*.md` captured that work session.
   new tab and exits 0, and the X regression reports ControlMask. Native commits
   now synchronize model geometry; maximize/restore no longer requests 0x0.
   Workspace/state transitions, mpv playback and Zenity dialog also passed.
+  Abrupt client destruction now restores focus to a mapped survivor.
   Runtime/API/plugin architectural migrations remain paused.
 - `df3ea6b` integrated the existing VM Scheduler/ExecutionEngine and persistent
   hotkey callbacks. `ce5ff96` added a partial 14-primitive `wm.*` adapter for the
