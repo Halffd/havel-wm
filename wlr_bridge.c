@@ -5525,7 +5525,25 @@ bool havel_wlr_get_pointer(struct havel_wlr_server *server, double *x, double *y
 }
 
 void havel_wlr_scroll_pointer(struct havel_wlr_server *server, double dx, double dy) {
-    if (!server || !server->cpp_server) return;
+    if (!server || !server->seat || !server->cpp_server) return;
+    if (havel_cpp_is_screen_locked(server->cpp_server)) return;
+
+    uint32_t time = (uint32_t)get_monotonic_time_ms();
+    if (dx != 0.0) {
+        wlr_seat_pointer_notify_axis(server->seat, time,
+            WL_POINTER_AXIS_HORIZONTAL_SCROLL, dx, (int32_t)dx,
+            WL_POINTER_AXIS_SOURCE_WHEEL,
+            WL_POINTER_AXIS_RELATIVE_DIRECTION_IDENTICAL);
+    }
+    if (dy != 0.0) {
+        wlr_seat_pointer_notify_axis(server->seat, time,
+            WL_POINTER_AXIS_VERTICAL_SCROLL, dy, (int32_t)dy,
+            WL_POINTER_AXIS_SOURCE_WHEEL,
+            WL_POINTER_AXIS_RELATIVE_DIRECTION_IDENTICAL);
+    }
+    wlr_seat_pointer_notify_frame(server->seat);
+
+    // Plugins consume the same scroll ticks after the focused client.
     havel_cpp_on_pointer_axis(server->cpp_server, dx, dy);
 }
 
