@@ -69,6 +69,8 @@ public:
     // X11 class (WM_CLASS) and role (WM_WINDOW_ROLE): the window rules
     // match on them.
     void onViewClassChanged(View* view, const std::string& cls, const std::string& role);
+    // Native surface commits carry the actual on-screen size into the model.
+    void onViewGeometryChanged(View* view, int x, int y, int w, int h);
     void onViewDestroyed(View* view);
 
     // Input handling - returns true if consumed by compositor

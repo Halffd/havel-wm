@@ -178,8 +178,10 @@ Priority follows user impact, not test count.
 3. **Ghost decoration: NOT REPRODUCED in the 2026-12-14 focused probe.** Client
    and decoration pixels are both removed after close. See
    `docs/XWAYLAND_CHECKLIST.md` for evidence and remaining real-DRM gaps.
-4. **Model/native geometry is incomplete.** Historical native write fixes do
-   not supply committed size to the model; decision 5 is not fully verified.
+4. **Model/native committed-size sync: STAGE ONE VERIFIED 2026-12-15.** XDG
+   and XWayland commits now update `View::geom()` without resizing the client.
+   Maximize/restore no longer requests 0x0. The model rect is retained; stage
+   two deletion is not approved or verified.
 5. **Startup black-screen history.** User-reported; headless runs do not prove
    real DRM startup, output hotplug, cursor, multi-monitor or scanout health.
 6. **Real application acceptance is missing.** Browser/file manager/media/

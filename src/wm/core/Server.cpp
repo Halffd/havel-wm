@@ -472,6 +472,13 @@ void Server::onViewClassChanged(View* view, const std::string& cls, const std::s
     }
 }
 
+void Server::onViewGeometryChanged(View* view, int x, int y, int w, int h) {
+    if (!view) return;
+    // Do not call setViewSize here: native commits are the source of this
+    // event. Writing back would reconfigure the client in a commit loop.
+    view->setGeom(x, y, w, h);
+}
+
 void Server::onViewTitleChanged(View* view, const std::string& title) {
     if (!view || title.empty()) return;
 

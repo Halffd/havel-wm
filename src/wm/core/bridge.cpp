@@ -163,6 +163,13 @@ void havel_cpp_on_view_class_changed(struct havel_cpp_server* server, void* c_vi
                                       role ? std::string(role) : std::string());
 }
 
+void havel_cpp_on_view_geometry(struct havel_cpp_server* server, void* c_view,
+                                int x, int y, int w, int h) {
+    if (!server || !c_view) return;
+    auto* view = static_cast<havel::View*>(c_view);
+    server->server->onViewGeometryChanged(view, x, y, w, h);
+}
+
 void havel_cpp_on_view_destroyed(struct havel_cpp_server* server, void* c_view) {
     if (!server || !c_view) return;
     auto* view = static_cast<havel::View*>(c_view);

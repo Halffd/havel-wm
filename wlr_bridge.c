@@ -448,7 +448,8 @@ struct havel_xdg_view {
     struct wl_listener unmap;
     struct wl_listener destroy;          // xdg_surface->events.destroy
     struct wl_listener toplevel_destroy; // toplevel->events.destroy (fires first)
-    struct wl_listener surface_commit;  // Waits for first commit before sending configure
+    struct wl_listener surface_commit;  // Initial configure + committed geometry
+    bool initial_configure_sent;
     struct wl_listener set_app_id;      // Called when app_id is set
     struct wl_listener set_title;       // Called when title is set
     struct wl_listener request_move;    // Window move request
@@ -481,6 +482,8 @@ struct havel_xwayland_view {
     // server_new_xwayland_surface the moment an X client mapped).
     struct wl_listener associate;
     struct wl_listener dissociate;
+    struct wl_listener surface_commit;
+    bool surface_commit_linked;
     bool scene_surface_created;
 
     // Cascade spawn: X clients (xred) silently request (40,40) with
@@ -1047,24 +1050,32 @@ static void cpp_impl_server_spawn(const char* command) {
 // XDG View Handlers
 // ============================================================================
 
-// XDG surface commit listener - sends configure after first client commit
+// XDG surface commit listener - first configure plus committed geometry.
 static void xdg_surface_handle_commit(struct wl_listener *listener, void *data) {
+    (void)data;
     struct havel_xdg_view *view = wl_container_of(listener, view, surface_commit);
+    if (!view || !view->xdg_surface) return;
 
-    // Safety check: view might be destroyed before first commit
-    if (!view || !view->xdg_surface) {
-        return;
+    if (!view->initial_configure_sent) {
+        view->initial_configure_sent = true;
+        if (view->xdg_surface->toplevel) {
+            LOG_INFO("[XDG] First commit received, sending configure");
+            wlr_xdg_toplevel_set_size(view->xdg_surface->toplevel, 800, 600);
+            wlr_xdg_toplevel_set_activated(view->xdg_surface->toplevel, true);
+        }
     }
 
-    // Remove this listener - only needed once
-    wl_list_remove(&view->surface_commit.link);
-    view->surface_commit.notify = NULL;  // Mark as removed
-
-    // NOW we can safely send configure - surface->initialized is true
-    if (view->xdg_surface->toplevel) {
-        LOG_INFO("[XDG] First commit received, sending configure");
-        wlr_xdg_toplevel_set_size(view->xdg_surface->toplevel, 800, 600);
-        wlr_xdg_toplevel_set_activated(view->xdg_surface->toplevel, true);
+    if (!view->cpp_view || !view->scene_tree || !view->xdg_surface->surface) return;
+    struct wlr_surface *surface = view->xdg_surface->surface;
+    int w = surface->current.buffer_width;
+    int h = surface->current.buffer_height;
+    if ((w <= 0 || h <= 0) && view->xdg_surface->toplevel) {
+        w = view->xdg_surface->toplevel->current.width;
+        h = view->xdg_surface->toplevel->current.height;
+    }
+    if (w > 0 && h > 0) {
+        havel_cpp_on_view_geometry(view->server->cpp_server, view->cpp_view,
+                                   view->scene_tree->node.x, view->scene_tree->node.y, w, h);
     }
 }
 
@@ -1695,6 +1706,31 @@ static void xwayland_handle_request_activate(struct wl_listener *listener, void 
     wlr_scene_node_raise_to_top(&view->scene_tree->node);
 }
 
+static void xwayland_surface_handle_commit(struct wl_listener *listener, void *data) {
+    (void)data;
+    struct havel_xwayland_view *view = wl_container_of(listener, view, surface_commit);
+    if (!view->cpp_view || !view->scene_tree || !view->xsurface) return;
+    havel_cpp_on_view_geometry(view->server->cpp_server, view->cpp_view,
+                               view->scene_tree->node.x, view->scene_tree->node.y,
+                               view->xsurface->width, view->xsurface->height);
+}
+
+static void xwayland_link_commit(struct havel_xwayland_view *view) {
+    if (view->surface_commit_linked || !view->xsurface || !view->xsurface->surface) return;
+    view->surface_commit.notify = xwayland_surface_handle_commit;
+    wl_signal_add(&view->xsurface->surface->events.commit, &view->surface_commit);
+    view->surface_commit_linked = true;
+    // Seed the model from the already-associated surface; later commits
+    // keep it synchronized without reconfiguring the client.
+    xwayland_surface_handle_commit(&view->surface_commit, NULL);
+}
+
+static void xwayland_unlink_commit(struct havel_xwayland_view *view) {
+    if (!view->surface_commit_linked) return;
+    wl_list_remove(&view->surface_commit.link);
+    view->surface_commit_linked = false;
+}
+
 static void xwayland_view_handle_destroy(struct wl_listener *listener, void *data) {
     struct havel_xwayland_view *view = wl_container_of(listener, view, destroy);
 
@@ -1717,6 +1753,7 @@ static void xwayland_view_handle_destroy(struct wl_listener *listener, void *dat
     wl_list_remove(&view->request_fullscreen.link);
     wl_list_remove(&view->request_maximize.link);
     wl_list_remove(&view->request_activate.link);
+    xwayland_unlink_commit(view);
 
     // Notify C++ layer - C++ destroys View object
     // DO NOT access view-> members after this point!
@@ -1747,6 +1784,7 @@ static void xwayland_view_handle_associate(struct wl_listener *listener, void *d
     if (view->scene_tree && view->xsurface && view->xsurface->surface) {
         wlr_scene_surface_create(view->scene_tree, view->xsurface->surface);
         view->scene_surface_created = true;
+        xwayland_link_commit(view);
         if (view->opacity != 1.0f) view_apply_opacity(view->scene_tree, view->opacity);
 
         // There is no xwayland events.map: surfaces are always mapped
@@ -1764,6 +1802,7 @@ static void xwayland_view_handle_dissociate(struct wl_listener *listener, void *
     struct havel_xwayland_view *view = wl_container_of(listener, view, dissociate);
     (void)data;
     LOG_INFO("[XWayland] surface dissociated (scene surface dies with it)");
+    xwayland_unlink_commit(view);
     // The wlr_scene_surface created on the old wl_surface is destroyed
     // with it by wlroots. associate will fire again if the window
     // re-binds (the associate listener stays registered).
@@ -1818,6 +1857,7 @@ static void server_new_xwayland_surface(struct wl_listener *listener, void *data
     if (xsurface->surface) {
         wlr_scene_surface_create(view->scene_tree, xsurface->surface);
         view->scene_surface_created = true;
+        xwayland_link_commit(view);
     }
     // Both lifecycle listeners register unconditionally: the associate
     // handler is guarded by scene_surface_created (no double-create),

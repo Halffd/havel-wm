@@ -56,6 +56,6 @@ failures by weakening tests or deleting checks.
 
 - Real DRM output hotplug/unplug, direct scanout transitions, hardware/software
   cursor transitions, and physical input have not been exercised in this phase.
-- Media-player/dialog workflows and full multi-window daily-driver acceptance
-  remain open. Headless XWayland, two-output, foot, Nemo and Firefox probes are
-  evidence only for the paths they exercised.
+- Full daily-driver acceptance remains open. Headless XWayland, two-output,
+  foot, Nemo, Firefox, mpv and Zenity probes are evidence only for the paths
+  they exercised.

@@ -58,6 +58,9 @@ void havel_cpp_on_view_app_id_changed(struct havel_cpp_server* server, void* c_v
 // X11 class (WM_CLASS) and role (WM_WINDOW_ROLE) change: the window rules
 // match on them.
 void havel_cpp_on_view_class_changed(struct havel_cpp_server* server, void* c_view, const char* cls, const char* role);
+// Committed native geometry; updates the model without resizing the client.
+void havel_cpp_on_view_geometry(struct havel_cpp_server* server, void* c_view,
+                                int x, int y, int w, int h);
 void havel_cpp_on_view_destroyed(struct havel_cpp_server* server, void* c_view);
 
 // Input events - returns true if consumed by compositor
