@@ -1071,6 +1071,12 @@ if(ENABLE_ASAN)
     target_compile_options(${PROJECT_NAME}  PRIVATE -fsanitize=address,undefined -fno-omit-frame-pointer)
     target_link_options(${PROJECT_NAME} PRIVATE -fsanitize=address,undefined)
 endif()
+# The embed test links the sibling's Debug archives, which carry the same
+# sanitizer runtime as the compositor itself.
+if(ENABLE_ASAN AND TARGET test-havel-embed)
+    target_compile_options(test-havel-embed PRIVATE -fsanitize=address,undefined -fno-omit-frame-pointer)
+    target_link_options(test-havel-embed PRIVATE -fsanitize=address,undefined)
+endif()
 # Install targets
 install(TARGETS ${PROJECT_NAME}
     RUNTIME DESTINATION bin
