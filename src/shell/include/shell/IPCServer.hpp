@@ -50,7 +50,14 @@ public:
         All  // Subscribe to all events
     };
 
-    IPCServer(ShellWindowManager& windowManager);
+    // Live per-window screen geometry (x, y, width, height) read from the
+    // compositor's core scene state. The shell window manager has no
+    // geometry of its own; the callback closes that gap for get_windows.
+    // Returns false when the window/view is not resolvable.
+    using GeometryQuery = std::function<bool(uint64_t, int*, int*, int*, int*)>;
+
+    IPCServer(ShellWindowManager& windowManager,
+              GeometryQuery geometryQuery = nullptr);
     ~IPCServer();
 
     // Start/stop IPC server
@@ -162,6 +169,7 @@ private:
     static std::string eventTypeToString(EventType type);
 
     ShellWindowManager& m_windowManager;
+    GeometryQuery m_geometryQuery;
     std::string m_socketPath;
     int m_serverFd = -1;
     bool m_running = false;

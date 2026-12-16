@@ -293,8 +293,9 @@ namespace {
 
 namespace havel {
 
-IPCServer::IPCServer(ShellWindowManager& windowManager)
-    : m_windowManager(windowManager)
+IPCServer::IPCServer(ShellWindowManager& windowManager,
+                     GeometryQuery geometryQuery)
+    : m_windowManager(windowManager), m_geometryQuery(std::move(geometryQuery))
 {
 }
 
@@ -697,8 +698,21 @@ std::string IPCServer::handleGetWindows() {
             {"minimized", hasFlag(w.flags, WindowFlags::Minimized)},
             {"maximized", hasFlag(w.flags, WindowFlags::Maximized)},
             {"fullscreen", hasFlag(w.flags, WindowFlags::Fullscreen)},
-            {"opacity", w.opacity}
+            {"opacity", w.opacity},
+            // Live screen geometry from the compositor's scene state.
+            // The shell WindowInfo projection carries none: these four
+            // fields used to be absent, so every external consumer saw
+            // -1 defaults and the acceptance suite's lifecycle phase
+            // failed on move/resize verification.
+            {"x", -1}, {"y", -1}, {"width", -1}, {"height", -1}
         };
+        if (m_geometryQuery) {
+            int gx = -1, gy = -1, gw = -1, gh = -1;
+            if (m_geometryQuery(w.id, &gx, &gy, &gw, &gh)) {
+                win["x"] = gx; win["y"] = gy;
+                win["width"] = gw; win["height"] = gh;
+            }
+        }
         arr.push_back(win);
     }
     

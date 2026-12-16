@@ -2505,7 +2505,17 @@ bool Server::startIPCServer(const std::string& socketPath) {
         return false;
     }
 
-    m_ipcServer = std::make_unique<IPCServer>(m_windowManager);
+    m_ipcServer = std::make_unique<IPCServer>(
+        m_windowManager,
+        [this](uint64_t id, int *x, int *y, int *w, int *h) {
+            const auto info = m_coreWindowManager.getWindowInfo(id);
+            if (info.id != id) return false;
+            *x = info.x;
+            *y = info.y;
+            *w = info.w;
+            *h = info.h;
+            return true;
+        });
     m_screenLock = new ScreenLock();
 
     // Cursor control: IPCServer owns the handlers (they lived as stubs in
