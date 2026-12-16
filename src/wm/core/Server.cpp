@@ -2516,7 +2516,7 @@ bool Server::startIPCServer(const std::string& socketPath) {
             *h = info.h;
             return true;
         });
-    m_screenLock = new ScreenLock();
+    m_screenLock = std::make_unique<ScreenLock>();
 
     // Cursor control: IPCServer owns the handlers (they lived as stubs in
     // the command table), but only Server has the compositor handle, so

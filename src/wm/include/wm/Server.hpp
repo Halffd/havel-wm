@@ -126,7 +126,7 @@ public:
     void registerKeybindings();
 
     // Screen lock (compositor-internal, intercepts all input when locked)
-    class ScreenLock* screenLock() const { return m_screenLock; }
+    class ScreenLock* screenLock() const { return m_screenLock.get(); }
     void lockScreen();
     void unlockScreen();
     bool isScreenLocked() const;
@@ -508,7 +508,7 @@ private:
     // This is the safe default for Havel's render loop; users can release
     // the lock at runtime to permit direct scan-out.
     bool m_compositingEnabled = true;
-    class ScreenLock* m_screenLock = nullptr;
+    std::unique_ptr<class ScreenLock> m_screenLock;
 
     // Window placement mode (config: "cascade", "center", "pointer")
     enum class PlacementMode { Cascade, Center, Pointer };
