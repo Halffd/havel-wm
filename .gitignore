@@ -1,4 +1,8 @@
 .opencode/
+.omp/
+.pi/
+.hermes/
+.ruff_cache/
 CMakeLists.txt.user
 CMakeCache.txt
 CMakeFiles
