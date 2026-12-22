@@ -273,8 +273,8 @@ static int hf_window_at(HavelState* H, void*) {
 // implementation, two registration surfaces. The flat window_* names
 // get deleted when the class's methods migrate onto this module.
 
-// wm.list() -> array of {id, app_id, title, workspace, focused,
-// minimized, maximized, fullscreen, floating, opacity,
+// wm.list() -> array of {id, appId, title, workspace, focused,
+// minimized, maximized, fullscreen, floating, alwaysOnTop, opacity,
 // x, y, width, height} - one call for the class's info()/state()
 // families instead of N round trips.
 static int hf_wm_list(HavelState* H, void*) {
@@ -285,7 +285,7 @@ static int hf_wm_list(HavelState* H, void*) {
             if (!w) continue;
             havel_pushobject(H);
             havel_pushinteger(H, (int64_t)w->id());      havel_setfield(H, -2, "id");
-            havel_pushstring(H, w->appId().c_str());     havel_setfield(H, -2, "app_id");
+            havel_pushstring(H, w->appId().c_str());     havel_setfield(H, -2, "appId");
             havel_pushstring(H, w->title().c_str());     havel_setfield(H, -2, "title");
             havel_pushinteger(H, (int64_t)w->workspace()); havel_setfield(H, -2, "workspace");
             havel_pushboolean(H, w->isFocused() ? 1 : 0);   havel_setfield(H, -2, "focused");
@@ -293,6 +293,7 @@ static int hf_wm_list(HavelState* H, void*) {
             havel_pushboolean(H, w->isMaximized() ? 1 : 0); havel_setfield(H, -2, "maximized");
             havel_pushboolean(H, w->isFullscreen() ? 1 : 0);havel_setfield(H, -2, "fullscreen");
             havel_pushboolean(H, w->isFloating() ? 1 : 0);  havel_setfield(H, -2, "floating");
+            havel_pushboolean(H, w->isAlwaysOnTop() ? 1 : 0); havel_setfield(H, -2, "alwaysOnTop");
             havel_pushnumber(H, (double)w->opacity());      havel_setfield(H, -2, "opacity");
             int x = 0, y = 0, gw = 0, gh = 0;
             if (ctx->server->windowGeometryById(w->id(), &x, &y, &gw, &gh)) {
@@ -313,7 +314,7 @@ static int hf_wm_list(HavelState* H, void*) {
 }
 
 // wm.state(id) -> {focused, minimized, maximized, fullscreen, floating,
-// opacity, workspace} or nil - single-window state read.
+// alwaysOnTop, opacity, workspace} or nil - single-window state read.
 static int hf_wm_state(HavelState* H, void*) {
     auto* ctx = (HavelCompositorCtx*)havel_getuserdata(H);
     int64_t id = arg_int(H, 0);
@@ -326,6 +327,7 @@ static int hf_wm_state(HavelState* H, void*) {
             havel_pushboolean(H, w->isMaximized() ? 1 : 0); havel_setfield(H, -2, "maximized");
             havel_pushboolean(H, w->isFullscreen() ? 1 : 0);havel_setfield(H, -2, "fullscreen");
             havel_pushboolean(H, w->isFloating() ? 1 : 0);  havel_setfield(H, -2, "floating");
+            havel_pushboolean(H, w->isAlwaysOnTop() ? 1 : 0); havel_setfield(H, -2, "alwaysOnTop");
             havel_pushnumber(H, (double)w->opacity());      havel_setfield(H, -2, "opacity");
             havel_pushinteger(H, (int64_t)w->workspace());  havel_setfield(H, -2, "workspace");
             return HAVEL_OK;
