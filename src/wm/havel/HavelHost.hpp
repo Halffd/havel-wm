@@ -127,6 +127,23 @@ private:
     uint64_t m_nextCallbackId = 0;
     std::map<uint64_t, CallbackHandle> m_callbacks;
 
+    // A script is executing: keybind() and friends run host functions
+    // inside VM::execute, which is where nothing chunk-relative may be
+    // resolved. Tracked for diagnostics only - firing resolves the
+    // callable through vm->spawnCallback at fire time.
+    bool m_executingScript = false;
+    std::string m_executingScriptName;
+
+    // RAII scope: marks a script as executing (including error and
+    // early-return paths).
+    struct ScriptExecScope {
+        HavelHost* host;
+        std::string savedName;
+        bool savedFlag;
+        explicit ScriptExecScope(HavelHost* h, const std::string& name);
+        ~ScriptExecScope();
+    };
+
     void releaseCallback(uint64_t id);
     void registerHostFunctions();
 };

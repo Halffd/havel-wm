@@ -2503,7 +2503,7 @@ print(sum(1 for w in ws if w.get('workspace') == 3))" 2>/dev/null)
 import sys, json
 d = json.load(sys.stdin)
 ws = d if isinstance(d, list) else d.get('windows', [])
-print(sum(1 for w in ws if w.get('workspace') == 3 and not w.get('minimized')))" 2>/dev/null)
+print(sum(1 for w in ws if w.get('workspace') == 3 and w.get('visible')))" 2>/dev/null)
         report $([ "${VIS0:-1}" -eq 0 ] && echo 0 || echo 1) \
             "workspace: ws-3 window hidden after switching to ws 0 (visible=${VIS0:-err})"
         # switch back, assert the window returns intact

@@ -1817,12 +1817,27 @@ WindowRuleSettings Server::applyWindowRules(View* view) {
         int y = settings.hasY ? settings.y : current.y;
         if (w > 0 && h > 0) {
             view->setGeom(x, y, w, h);
+            // The core window model must hear about the rule geometry too.
+            // applyWindowRules only wrote the View model and the scene
+            // node, while get_window/window_geometry report
+            // Window::geometry() - so a rule's forced size reached
+            // observers (other paths write the Window model) but its
+            // forced position never did: the probe read (240,60) while
+            // the window was really at the rule's (120,140)
+            // (observed in two acceptance runs).
+            if (Window* window = m_coreWindowManager.getWindow(view)) {
+                window->setGeometry(x, y, w, h);
+            }
             setViewGeometry(view, x, y, w, h);
             // The floating geometry is what the compositor restores when
             // the window is moved or resized by hand.
             view->setFloatGeom(Rect{x, y, w, h});
-            LOG_INFO("[WindowRules] window %lu -> (%d,%d) %dx%d",
-                     (unsigned long)view->windowId(), x, y, w, h);
+            LOG_INFO("[WindowRules] window %lu -> (%d,%d) %dx%d [dbg coreGeom=(%d,%d)]",
+                     (unsigned long)view->windowId(), x, y, w, h,
+                     m_coreWindowManager.getWindow(view)
+                         ? m_coreWindowManager.getWindow(view)->geometry().x : -1,
+                     m_coreWindowManager.getWindow(view)
+                         ? m_coreWindowManager.getWindow(view)->geometry().y : -1);
         }
     }
 

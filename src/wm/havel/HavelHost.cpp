@@ -1477,20 +1477,29 @@ static int hf_keybind(HavelState* H, void*) {
     }
 
     auto* vm = host->vm();
-    uint32_t gid = callback.goroutineId;
+    // callbackId is the VM's own CallbackId - spawnCallback resolves it to
+    // a callable at fire time. No goroutine id is captured: an earlier
+    // design parked a goroutine at registration and woke that gid here,
+    // which needed deferral (the goroutine could not be created
+    // mid-VM::execute) and still never resumed (TRIGGERED logged,
+    // closure silent - observed).
+    uint64_t callbackId = callback.callbackId;
     bool ok = ctx->server->registerHavelKeybinding(mods, keysym,
         ("havel:" + std::string(spec)).c_str(),
-        [vm, gid]() {
-            if (!vm || !vm->getScheduler()) return;
+        [vm, callbackId]() {
+            if (!vm) return;
             auto* scheduler = vm->getScheduler();
-            auto wake = [scheduler, gid]() {
-                if (scheduler->isHotkeyPending(gid)) return;
-                if (auto* g = scheduler->get(gid)) {
-                    scheduler->wakeHotkey(g, {}, "compositor");
-                }
+            if (!scheduler) return;
+            // Fire exactly like the language's own event listeners
+            // (VMHostFunctions.cpp): spawnCallback(CallbackId, HOTKEY)
+            // pins the callable to its chunk at fire time
+            // (pinCallableAsClosure), so a closure from a chunk that is
+            // no longer current still runs.
+            auto fire = [vm, callbackId]() {
+                vm->spawnCallback(callbackId, compiler::FiberPriority::HOTKEY, {});
             };
-            if (scheduler->isVMThread()) wake();
-            else scheduler->deferToVM(std::move(wake));
+            if (scheduler->isVMThread()) fire();
+            else scheduler->deferToVM(std::move(fire));
             scheduler->notifyWakeup();
         });
     if (!ok) {
@@ -1782,13 +1791,18 @@ HavelHost::CallbackHandle HavelHost::storeCallback(int idx,
     handle.callbackId = havel_cpp_register_callback(m_H, idx);
     if (handle.callbackId == 0) return {};
 
-    handle.goroutineId = m_vm->createPersistentHotkeyCallback(
-        handle.callbackId, compiler::FiberPriority::HOTKEY, {},
-        compiler::HotkeyPolicy::Drop, handle.alias);
-    if (handle.goroutineId == 0) {
-        m_vm->releaseCallback(handle.callbackId);
-        return {};
-    }
+    // Registration only. Firing does not need a parked goroutine: the
+    // keybinding lambda calls vm->spawnCallback(callbackId, HOTKEY),
+    // which resolves the callable's chunk at fire time
+    // (pinCallableAsClosure) and cannot bind a stale thunk.
+    //
+    // createPersistentHotkeyCallback is what forced the earlier
+    // deferral: buildDirectCallThunk reads current_chunk, and from a
+    // host function inside havel_loadfile that chunk is only partially
+    // built, so the thunk corrupted the VM's internal hash containers
+    // (ASAN: allocation-size-too-big in RobinHoodHashMap, stack:
+    // runFile -> VM::execute -> registerDefaultPrototypes). It is no
+    // longer on the firing path.
     m_callbacks[handle.id] = handle;
     return handle;
 }
@@ -1822,6 +1836,17 @@ void HavelHost::rollbackCallbackReload(CallbackCheckpoint checkpoint) {
     }
 }
 
+HavelHost::ScriptExecScope::ScriptExecScope(HavelHost* h, const std::string& name)
+    : host(h), savedName(h->m_executingScriptName), savedFlag(h->m_executingScript) {
+    host->m_executingScript = true;
+    host->m_executingScriptName = name;
+}
+
+HavelHost::ScriptExecScope::~ScriptExecScope() {
+    host->m_executingScript = savedFlag;
+    host->m_executingScriptName = savedName;
+}
+
 bool HavelHost::runFile(const std::string& path) {
     if (!m_initialized || !m_H) {
         m_lastError = "not initialized";
@@ -1830,7 +1855,13 @@ bool HavelHost::runFile(const std::string& path) {
     // C-API semantics: havel_loadfile already compiles AND executes
     // the chunk, leaving its return value on the stack. No havel_call
     // here - the stack top is a value, not a function.
-    int status = havel_loadfile(m_H, path.c_str());
+    int status;
+    {
+        ScriptExecScope guard(this, path);
+        void* pin = havel_pin_main_chunk(m_H);
+        status = havel_loadfile(m_H, path.c_str());
+        havel_restore_chunk(m_H, pin);
+    }
     cleanupScriptGoroutines(status != HAVEL_OK);
     if (status != HAVEL_OK) {
         m_lastError = havel_errmsg(m_H) ? havel_errmsg(m_H) : "load failed";
@@ -1860,13 +1891,21 @@ bool HavelHost::runString(const std::string& source, const std::string& name) {
     // closure logs - observed live). Restoring also resets current_chunk,
     // so triggers that fire after the snippet resolve in the pinned chunk.
     void* pin = havel_pin_main_chunk(m_H);
-    int status = havel_loadstring(m_H, source.c_str(), name.c_str());
+    int status;
+    {
+        ScriptExecScope scope(this, name);
+        status = havel_loadstring(m_H, source.c_str(), name.c_str());
+    }
+    // Exactly one restore per pin. havel_restore_chunk interns the saved
+    // chunk back through setMainChunkShared; restoring the same handle
+    // twice reads a freed chunk (ASAN heap-use-after-free through
+    // VM::setMainChunkShared, observed on every failing havel_run).
     cleanupScriptGoroutines(status != HAVEL_OK);
     if (status != HAVEL_OK) {
-        havel_restore_chunk(m_H, pin);
         m_lastError = havel_errmsg(m_H) ? havel_errmsg(m_H) : "load failed";
         LOG_ERROR("[Havel] Failed to compile %s: %s", name.c_str(), m_lastError.c_str());
         havel_settop(m_H, 0);
+        havel_restore_chunk(m_H, pin);
         return false;
     }
     havel_restore_chunk(m_H, pin);
@@ -1949,12 +1988,16 @@ bool HavelHost::evalString(const std::string& source, std::string* result,
     }
     if (result) result->clear();
     void* pin = havel_pin_main_chunk(m_H);
-    int status = havel_loadstring(m_H, source.c_str(), name.c_str());
+    int status;
+    {
+        ScriptExecScope scope(this, name);
+        status = havel_loadstring(m_H, source.c_str(), name.c_str());
+    }
     cleanupScriptGoroutines(status != HAVEL_OK);
     if (status != HAVEL_OK) {
-        havel_restore_chunk(m_H, pin);
         m_lastError = havel_errmsg(m_H) ? havel_errmsg(m_H) : "load failed";
         havel_settop(m_H, 0);
+        havel_restore_chunk(m_H, pin);
         return false;
     }
     if (result) serializeValue(-1, result);

@@ -689,11 +689,20 @@ std::string IPCServer::handleGetWindows() {
     json arr = json::array();
     
     for (const auto& w : m_windowManager.getAllWindows()) {
+        // Visibility is a rendering fact, not a flag: a window parked on
+        // a non-active workspace is alive and unmminimized, yet nothing
+        // of it is on screen. Consumers asked "is it visible?" and only
+        // had "workspace" and "minimized" to guess with - the acceptance
+        // suite's ws-3 check asserted `not minimized` and failed on a
+        // correctly parked window. Report the real condition once.
+        bool visible = (w.workspace == m_windowManager.getCurrentWorkspace()) &&
+                       !hasFlag(w.flags, WindowFlags::Minimized);
         json win = {
             {"id", w.id},
             {"appId", w.appId},
             {"title", w.title},
             {"workspace", w.workspace},
+            {"visible", visible},
             {"floating", hasFlag(w.flags, WindowFlags::Floating)},
             {"minimized", hasFlag(w.flags, WindowFlags::Minimized)},
             {"maximized", hasFlag(w.flags, WindowFlags::Maximized)},
