@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstdint>
+#include <deque>
 #include <map>
 #include <memory>
 #include <string>
@@ -114,6 +115,10 @@ public:
     CallbackCheckpoint callbackCheckpoint() const { return m_nextCallbackId; }
     void commitCallbackReload(CallbackCheckpoint checkpoint);
     void rollbackCallbackReload(CallbackCheckpoint checkpoint);
+    bool screenshotCapturePending() const { return !m_screenshotCallbacks.empty(); }
+    void queueScreenshotCapture(CallbackHandle callback);
+    void completeScreenshotCapture(uint32_t* pixels, int width, int height,
+                                   const char* error);
 
 private:
     Server* m_server = nullptr;
@@ -126,6 +131,7 @@ private:
     std::string m_lastError;
     uint64_t m_nextCallbackId = 0;
     std::map<uint64_t, CallbackHandle> m_callbacks;
+    std::deque<CallbackHandle> m_screenshotCallbacks;
 
     // A script is executing: keybind() and friends run host functions
     // inside VM::execute, which is where nothing chunk-relative may be

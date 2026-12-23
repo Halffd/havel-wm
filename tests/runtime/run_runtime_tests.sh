@@ -419,6 +419,13 @@ else
     cat /tmp/havel-monitors-out.txt | tail -8
 fi
 
+if HAVEL_IPC_SOCKET="$SOCK" python3 tests/runtime/screenshot_havel_probe.py --log "$LOG" >/tmp/havel-screenshot-out.txt 2>&1; then
+    report 0 "Havel screenshot.captureAsync returns readable rgba8 pixels"
+else
+    report 1 "Havel screenshot.captureAsync"
+    cat /tmp/havel-screenshot-out.txt | tail -8
+fi
+
 # The real user-facing hotkey forms through the embedded interpreter:
 # sugar (^+F2 => {...} lowers to hotkey.register) and host fn
 # (keybind("Meta+F3", fn())). Both must register and fire via injection.

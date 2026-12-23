@@ -9,6 +9,7 @@
 #include <havel_cpp.hpp>
 #include <dl/Loader.hpp>
 #include <havel-lang/compiler/vm/VMApi.hpp>
+#include <havel-lang/ffi/FFIMemory.hpp>
 #include <havel-lang/runtime/ModuleLoader.hpp>
 #include <havel-lang/runtime/concurrency/Scheduler.hpp>
 #include <havel-lang/runtime/execution/ExecutionEngine.hpp>
@@ -16,6 +17,7 @@
 #include <cstring>
 #include <cstdlib>
 #include <string>
+#include <algorithm>
 #include <vector>
 
 using namespace havel;
@@ -1326,6 +1328,7 @@ static int hf_plugin_config(HavelState* H, void*) {
 // chain runs (keybindings, plugins), exactly like a real keypress.
 // Code is the evdev keycode (the handler adds 8 for xkb).
 extern "C" void havel_wlr_inject_key(struct havel_wlr_server*, uint32_t, bool);
+extern "C" void havel_wlr_schedule_screenshot(struct havel_wlr_server*);
 static int hf_inject_key(HavelState* H, void*) {
     auto* ctx = (HavelCompositorCtx*)havel_getuserdata(H);
     int64_t code = arg_int(H, 0);
@@ -1338,6 +1341,29 @@ static int hf_inject_key(HavelState* H, void*) {
         }
     }
     havel_pushnil(H);
+    return HAVEL_OK;
+}
+
+static int hf_screenshot_capture(HavelState* H, void*) {
+    auto* ctx = (HavelCompositorCtx*)havel_getuserdata(H);
+    if (!ctx || !ctx->server || !ctx->server->havelHost() ||
+        !ctx->server->nativeHandle() || !havel_isfunction(H, 0)) {
+        havel_pushboolean(H, 0);
+        return HAVEL_OK;
+    }
+
+    auto callback = ctx->server->havelHost()->storeCallback(0, "screenshot.capture");
+    if (callback.id == 0) {
+        const char* err = havel_errmsg(H);
+        LOG_WARN("[Havel] screenshot.captureAsync could not register callback%s%s",
+                 err && *err ? ": " : "", err && *err ? err : "");
+        havel_pushboolean(H, 0);
+        return HAVEL_OK;
+    }
+    ctx->server->havelHost()->queueScreenshotCapture(callback);
+    havel_wlr_schedule_screenshot(
+        static_cast<struct havel_wlr_server*>(ctx->server->nativeHandle()));
+    havel_pushboolean(H, 1);
     return HAVEL_OK;
 }
 
@@ -1749,6 +1775,24 @@ void HavelHost::registerHostFunctions() {
     havel_pop(m_H, 1);
     havel_pushcfunction_with_ctx(m_H, hf_inject_key, nullptr, "io.injectKey");
     havel_pop(m_H, 1);
+    havel_pushcfunction_with_ctx(m_H, hf_screenshot_capture, nullptr,
+                                 "screenshot.captureAsync");
+    havel_pop(m_H, 1);
+    havel_require(m_H, "screenshot");
+    havel_pop(m_H, 1);
+    havel::compiler::VMApi screenshotApi(*m_vm);
+    havel::compiler::Value screenshotModule = havel::compiler::Value::makeNull();
+    if (screenshotApi.findGlobalValue("screenshot", &screenshotModule) &&
+        screenshotModule.isObjectId()) {
+        screenshotApi.setField(
+            screenshotModule, "captureAsync",
+            havel::compiler::Value::makeHostFuncId(
+                m_vm->getHostFunctionIndex("screenshot.captureAsync")));
+    } else {
+        const char* err = havel_errmsg(m_H);
+        LOG_WARN("[Havel] Screenshot module unavailable; screenshot.captureAsync is not exposed%s%s",
+                 err && *err ? ": " : "", err && *err ? err : "");
+    }
     havel_pushcfunction_with_ctx(m_H, hf_keybind, nullptr, "keybind");
     havel_pop(m_H, 1);
     // Language-level hotkey syntax (^+F1 => {...}, #Return => {...})
@@ -1785,6 +1829,59 @@ void HavelHost::registerHostFunctions() {
     }
 }
 
+void HavelHost::queueScreenshotCapture(CallbackHandle callback) {
+    m_screenshotCallbacks.push_back(callback);
+}
+
+void HavelHost::completeScreenshotCapture(uint32_t* pixels, int width, int height,
+                                          const char* error) {
+    std::unique_ptr<uint32_t, decltype(&std::free)> incomingPixels(pixels, &std::free);
+    if (m_screenshotCallbacks.empty()) {
+        return;
+    }
+
+    const CallbackHandle callback = m_screenshotCallbacks.front();
+    m_screenshotCallbacks.pop_front();
+    auto it = m_callbacks.find(callback.id);
+    if (it == m_callbacks.end() || !m_vm) {
+        releaseCallback(callback.id);
+        return;
+    }
+
+    havel::compiler::VMApi api(*m_vm);
+    havel::compiler::Value result = havel::compiler::Value::makeNull();
+    havel::compiler::Value errorValue = havel::compiler::Value::makeNull();
+    std::unique_ptr<void, decltype(&havel::ffi::FFIMemory::free)> managedPixels(
+        nullptr, &havel::ffi::FFIMemory::free);
+    if (pixels && width > 0 && height > 0 && !error) {
+        const size_t byteCount = static_cast<size_t>(width) *
+                                 static_cast<size_t>(height) * 4;
+        managedPixels.reset(havel::ffi::FFIMemory::alloc_bytes(byteCount));
+        if (managedPixels) {
+            std::memcpy(managedPixels.get(), pixels, byteCount);
+            result = api.makeObject();
+            api.setField(result, "width", havel::compiler::Value::makeInt(width));
+            api.setField(result, "height", havel::compiler::Value::makeInt(height));
+            api.setField(result, "pixels", havel::compiler::Value::makePtr(managedPixels.get()));
+            api.setField(result, "format", api.makeString("rgba8"));
+        } else {
+            error = "unable to allocate screenshot pixel buffer";
+        }
+    }
+    if (error) errorValue = api.makeString(error);
+
+    const uint32_t goroutineId = m_vm->spawnCallback(
+        callback.callbackId, havel::compiler::FiberPriority::HOTKEY,
+        {result, errorValue});
+    if (goroutineId == 0) {
+        LOG_ERROR("[Havel] Could not schedule screenshot callback %s",
+                  callback.alias.c_str());
+    } else {
+        managedPixels.release();
+    }
+    releaseCallback(callback.id);
+}
+
 HavelHost::CallbackHandle HavelHost::storeCallback(int idx,
                                                    const std::string& alias) {
     CallbackHandle handle;
@@ -1810,6 +1907,10 @@ HavelHost::CallbackHandle HavelHost::storeCallback(int idx,
 }
 
 void HavelHost::releaseCallback(uint64_t id) {
+    m_screenshotCallbacks.erase(
+        std::remove_if(m_screenshotCallbacks.begin(), m_screenshotCallbacks.end(),
+                       [id](const CallbackHandle& handle) { return handle.id == id; }),
+        m_screenshotCallbacks.end());
     auto it = m_callbacks.find(id);
     if (it == m_callbacks.end()) return;
     const auto handle = it->second;

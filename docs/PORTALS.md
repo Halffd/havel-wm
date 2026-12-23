@@ -67,6 +67,13 @@ Omitting an interface is deliberate: a `.portal` file that advertises an
 interface the backend cannot serve leaves apps waiting on a call that
 never completes.
 
+Havel scripts can request a compositor-rendered primary-output buffer with
+`screenshot.captureAsync(callback)`. It is asynchronous because capture runs on
+the compositor frame loop. The callback receives `(shot, error)`; a
+successful `shot` has the same `{width, height, pixels, format: "rgba8"}`
+shape as the X11 capture functions. Release `shot.pixels` with `ffi.free`
+after processing it. This path requires a CPU-readable output buffer.
+
 ScreenCast would need PipeWire stream delivery. The compositor renders
 with pixman under the headless/software path used in testing, where
 DMA-BUF export is unavailable (`Failed to get renderer DRM FD`), so it

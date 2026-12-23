@@ -25,7 +25,9 @@ input:
    over the JSON-RPC socket (compositor must answer every one and survive)
 5. **keys** — `zwp_virtual_keyboard_v1` injection: Meta+Return must
    trigger the spawn_terminal keybinding, Meta+2 the workspace_2 binding
-6. **language-syntax hotkeys** (second compositor instance, its own
+6. **Havel screenshot** — asynchronous `screenshot.captureAsync` returns a
+   readable `rgba8` pixel buffer from the headless primary output
+7. **language-syntax hotkeys** (second compositor instance, its own
    `HAVEL_IPC_SOCKET`, config.hv loaded by the embed):
    - `^+F2 => {}` sugar and `keybind("Meta+F3", fn)` both register and
      fire through the same dispatch (external injection)

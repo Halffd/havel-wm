@@ -113,6 +113,9 @@ void havel_cpp_zoom_feed(struct havel_cpp_server* server, int output_index,
 // the callee: it is freed after the registered consumer returns. Pass
 // NULL pixels for "no frame available" consumers.
 void havel_cpp_portal_frame(struct havel_cpp_server* server, uint32_t* pixels, int w, int h);
+bool havel_cpp_screenshot_capture_pending(struct havel_cpp_server* server);
+void havel_cpp_screenshot_frame(struct havel_cpp_server* server, uint32_t* pixels,
+                                int w, int h, const char* error);
 
 // Declarative monitor rule lookup (config.hv monitor_rule statements).
 bool havel_cpp_monitor_rule_lookup(struct havel_cpp_server* server, const char* name,
@@ -247,6 +250,7 @@ uint32_t havel_wlr_capture_view_texture(void* c_view);
 // event through the seat's current keyboard - updates xkb state and
 // emits events.key, running the full compositor dispatch chain.
 void havel_wlr_inject_key(struct havel_wlr_server *server, uint32_t keycode, bool pressed);
+void havel_wlr_schedule_screenshot(struct havel_wlr_server *server);
 
 // Cursor control (IPC warp_cursor / click_pointer, io.* helpers). Moves
 // the real wlr_cursor and runs the same motion/button dispatch chain the

@@ -1,5 +1,6 @@
 #include <wm/bridge.h>
 #include <wm/Server.hpp>
+#include <wm/havel/HavelHost.hpp>
 #include <wm/plugins/Plugin.hpp>
 #include <wm/render/OverlayRenderer.hpp>
 #include "WindowGroupManager.hpp"
@@ -276,6 +277,20 @@ void havel_cpp_zoom_feed(struct havel_cpp_server* server, int output_index,
 void havel_cpp_portal_frame(struct havel_cpp_server* server, uint32_t* pixels, int w, int h) {
     if (server && server->server) {
         server->server->pluginManager().portalFrame(pixels, w, h);
+    }
+    free(pixels);
+}
+
+bool havel_cpp_screenshot_capture_pending(struct havel_cpp_server* server) {
+    return server && server->server && server->server->havelHost() &&
+           server->server->havelHost()->screenshotCapturePending();
+}
+
+void havel_cpp_screenshot_frame(struct havel_cpp_server* server, uint32_t* pixels,
+                                int w, int h, const char* error) {
+    if (server && server->server && server->server->havelHost()) {
+        server->server->havelHost()->completeScreenshotCapture(pixels, w, h, error);
+        return;
     }
     free(pixels);
 }

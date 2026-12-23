@@ -2271,6 +2271,54 @@ static void seat_request_set_primary_selection(struct wl_listener *listener, voi
 // Output Handlers
 // ============================================================================
 
+static bool copy_screenshot_pixels(struct wlr_buffer *buf, uint32_t **out_pixels,
+                                   int *out_w, int *out_h, const char **error) {
+    if (!buf || buf->width <= 0 || buf->height <= 0 ||
+        (size_t)buf->width > SIZE_MAX / 4 / (size_t)buf->height) {
+        *error = "invalid screenshot buffer dimensions";
+        return false;
+    }
+
+    void *data = NULL;
+    uint32_t format = 0;
+    size_t stride = 0;
+    if (!wlr_buffer_begin_data_ptr_access(buf, WLR_BUFFER_DATA_PTR_ACCESS_READ,
+                                          &data, &format, &stride)) {
+        *error = "screenshot buffer is not CPU-readable";
+        return false;
+    }
+
+    bool ok = false;
+    if ((format == DRM_FORMAT_ARGB8888 || format == DRM_FORMAT_XRGB8888) &&
+        data && stride >= (size_t)buf->width * 4) {
+        uint32_t *pixels = malloc((size_t)buf->width * buf->height * 4);
+        if (pixels) {
+            for (int y = 0; y < buf->height; y++) {
+                const uint8_t *src = (const uint8_t *)data + (size_t)y * stride;
+                uint8_t *dst = (uint8_t *)pixels + (size_t)y * buf->width * 4;
+                for (int x = 0; x < buf->width; x++) {
+                    dst[x * 4 + 0] = src[x * 4 + 2];
+                    dst[x * 4 + 1] = src[x * 4 + 1];
+                    dst[x * 4 + 2] = src[x * 4 + 0];
+                    dst[x * 4 + 3] = format == DRM_FORMAT_ARGB8888
+                                         ? src[x * 4 + 3] : 255;
+                }
+            }
+            *out_pixels = pixels;
+            *out_w = buf->width;
+            *out_h = buf->height;
+            ok = true;
+        } else {
+            *error = "unable to allocate screenshot pixel buffer";
+        }
+    } else {
+        *error = "unsupported screenshot pixel format";
+    }
+
+    wlr_buffer_end_data_ptr_access(buf);
+    return ok;
+}
+
 static void output_frame(struct wl_listener *listener, void *data) {
     struct havel_output *output = wl_container_of(listener, output, frame);
     struct havel_wlr_server *server = output->server;
@@ -2529,6 +2577,12 @@ static void output_frame(struct wl_listener *listener, void *data) {
     int cap_w = 0, cap_h = 0;
     bool want_capture = havel_cpp_zoom_take_request(
         server->cpp_server, output_index, &cap_cx, &cap_cy, &cap_w, &cap_h);
+    bool want_screenshot = output->is_primary &&
+        havel_cpp_screenshot_capture_pending(server->cpp_server);
+    bool screenshot_attempted = false;
+    uint32_t *screenshot_pixels = NULL;
+    int screenshot_w = 0, screenshot_h = 0;
+    const char *screenshot_error = NULL;
 
     // The zoom path changes the output scale; a scale transition invalidates
     // cached node layouts and partial damage regions - commit with FULL
@@ -2546,6 +2600,11 @@ static void output_frame(struct wl_listener *listener, void *data) {
         if (!wlr_scene_output_build_state(output->scene_output, &state, &options)) {
             LOG_ERROR("[FRAME] %s: scene_output_build_state failed", output->output->name);
         } else {
+            if (want_screenshot) {
+                screenshot_attempted = true;
+                copy_screenshot_pixels(state.buffer, &screenshot_pixels,
+                                      &screenshot_w, &screenshot_h, &screenshot_error);
+            }
             if (scale_transition) {
                 pixman_region32_t full;
                 pixman_region32_init_rect(&full, 0, 0,
@@ -2570,6 +2629,11 @@ static void output_frame(struct wl_listener *listener, void *data) {
         // zoomed frame. Full damage covers the rescale.
         wlr_output_state_set_scale(&state, 1.0f);
         if (wlr_scene_output_build_state(output->scene_output, &state, &options)) {
+            if (want_screenshot) {
+                screenshot_attempted = true;
+                copy_screenshot_pixels(state.buffer, &screenshot_pixels,
+                                      &screenshot_w, &screenshot_h, &screenshot_error);
+            }
             pixman_region32_t full;
             pixman_region32_init_rect(&full, 0, 0,
                                       (unsigned int)output->output->width,
@@ -2584,37 +2648,44 @@ static void output_frame(struct wl_listener *listener, void *data) {
                 frame_committed = true;
             }
         }
-    } else if (want_capture && cap_w > 0 && cap_h > 0 &&
+    } else if (((want_capture && cap_w > 0 && cap_h > 0) || want_screenshot) &&
                wlr_scene_output_build_state(output->scene_output, &state, &options)) {
+        screenshot_attempted = want_screenshot;
         struct wlr_buffer *buf = state.buffer;
+        if (want_screenshot) {
+            copy_screenshot_pixels(buf, &screenshot_pixels, &screenshot_w,
+                                   &screenshot_h, &screenshot_error);
+        }
         void *data = NULL;
         uint32_t format = 0;
         size_t stride = 0;
-        if (buf &&
+        if (want_capture && buf &&
             wlr_buffer_begin_data_ptr_access(buf, WLR_BUFFER_DATA_PTR_ACCESS_READ,
                                              &data, &format, &stride)) {
             if ((format == DRM_FORMAT_ARGB8888 || format == DRM_FORMAT_XRGB8888) &&
                 data && stride >= (size_t)buf->width * 4) {
-                // Clamp the region to the buffer
-                int x0 = (int)cap_cx - cap_w / 2;
-                int y0 = (int)cap_cy - cap_h / 2;
-                if (x0 < 0) x0 = 0;
-                if (y0 < 0) y0 = 0;
-                if (x0 + cap_w > buf->width) x0 = buf->width - cap_w;
-                if (y0 + cap_h > buf->height) y0 = buf->height - cap_h;
-                if (x0 >= 0 && y0 >= 0 && cap_w <= buf->width && cap_h <= buf->height) {
-                    uint32_t *px = malloc((size_t)cap_w * cap_h * 4);
-                    if (px) {
-                        for (int y = 0; y < cap_h; y++) {
-                            memcpy(px + (size_t)y * cap_w,
-                                   (uint8_t *)data + (size_t)(y0 + y) * stride +
-                                       (size_t)x0 * 4,
-                                   (size_t)cap_w * 4);
+                if (want_capture && cap_w > 0 && cap_h > 0) {
+                    // Clamp the region to the buffer.
+                    int x0 = (int)cap_cx - cap_w / 2;
+                    int y0 = (int)cap_cy - cap_h / 2;
+                    if (x0 < 0) x0 = 0;
+                    if (y0 < 0) y0 = 0;
+                    if (x0 + cap_w > buf->width) x0 = buf->width - cap_w;
+                    if (y0 + cap_h > buf->height) y0 = buf->height - cap_h;
+                    if (x0 >= 0 && y0 >= 0 && cap_w <= buf->width && cap_h <= buf->height) {
+                        uint32_t *px = malloc((size_t)cap_w * cap_h * 4);
+                        if (px) {
+                            for (int y = 0; y < cap_h; y++) {
+                                memcpy(px + (size_t)y * cap_w,
+                                       (uint8_t *)data + (size_t)(y0 + y) * stride +
+                                           (size_t)x0 * 4,
+                                       (size_t)cap_w * 4);
+                            }
+                            havel_cpp_zoom_feed(server->cpp_server, output_index,
+                                                px, cap_w, cap_h,
+                                                (float)x0, (float)y0);
+                            free(px);
                         }
-                        havel_cpp_zoom_feed(server->cpp_server, output_index,
-                                            px, cap_w, cap_h,
-                                            (float)x0, (float)y0);
-                        free(px);
                     }
                 }
             }
@@ -2630,6 +2701,16 @@ static void output_frame(struct wl_listener *listener, void *data) {
         frame_committed = wlr_scene_output_commit(output->scene_output, &options);
     }
     wlr_output_state_finish(&state);
+    if (screenshot_attempted) {
+        if (frame_committed && screenshot_pixels) {
+            havel_cpp_screenshot_frame(server->cpp_server, screenshot_pixels,
+                                       screenshot_w, screenshot_h, NULL);
+        } else {
+            free(screenshot_pixels);
+            havel_cpp_screenshot_frame(server->cpp_server, NULL, 0, 0,
+                screenshot_error ? screenshot_error : "screenshot frame could not be committed");
+        }
+    }
 
     // wlroots renders and commits the scene, but clients' frame callbacks
     // are completed by the compositor. XWayland waits for this before it
@@ -5292,6 +5373,17 @@ void havel_wlr_inject_key(struct havel_wlr_server *server, uint32_t keycode,
 
     LOG_WARN("[Inject] No keyboard available (self-keyboard not ready, no seat keyboard) - key 0x%x dropped",
              keycode);
+}
+
+void havel_wlr_schedule_screenshot(struct havel_wlr_server *server) {
+    if (!server) return;
+    struct havel_output *output;
+    wl_list_for_each(output, &server->outputs, link) {
+        if (output->is_primary && output->output) {
+            wlr_output_schedule_frame(output->output);
+            return;
+        }
+    }
 }
 
 // Cursor control. Moving wlr_cursor directly and running the same
