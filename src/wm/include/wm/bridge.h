@@ -247,9 +247,11 @@ void havel_wlr_reparent_view_workspace(void* c_view, uint32_t workspace_id);
 uint32_t havel_wlr_capture_view_texture(void* c_view);
 
 // Script-driven key injection (io.injectKey): feeds a synthetic key
-// event through the seat's current keyboard - updates xkb state and
-// emits events.key, running the full compositor dispatch chain.
-void havel_wlr_inject_key(struct havel_wlr_server *server, uint32_t keycode, bool pressed);
+// event through the persistent virtual keyboard or current seat keyboard.
+// Returns false when no keyboard can accept the event or the flush fails.
+bool havel_wlr_inject_key(struct havel_wlr_server *server, uint32_t keycode, bool pressed);
+bool havel_wlr_keycode_for_keysym(uint32_t keysym, uint32_t *evdev_code,
+                                  bool *needs_shift);
 void havel_wlr_schedule_screenshot(struct havel_wlr_server *server);
 
 // Cursor control (IPC warp_cursor / click_pointer, io.* helpers). Moves

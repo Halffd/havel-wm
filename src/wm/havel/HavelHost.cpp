@@ -16,9 +16,14 @@
 #include <cstdio>
 #include <cstring>
 #include <cstdlib>
+#include <linux/input-event-codes.h>
 #include <string>
 #include <algorithm>
+#include <cstdint>
+#include <iterator>
 #include <vector>
+#include <xkbcommon/xkbcommon.h>
+#include <xkbcommon/xkbcommon-keysyms.h>
 
 using namespace havel;
 
@@ -33,7 +38,10 @@ bool registerSourceModuleCompilerHook();
 // The compositor context passed to every host function via userdata.
 struct HavelCompositorCtx {
     Server* server;
+    compiler::VM* vm;
 };
+
+extern "C" bool havel_wlr_inject_key(struct havel_wlr_server*, uint32_t, bool);
 
 // ---------------------------------------------------------------------------
 // Helpers: stack access in host functions
@@ -606,6 +614,389 @@ static int hf_log(HavelState* H, void*) {
     const char* msg = arg_str(H, 0);
     LOG_INFO("[Havel] %s", msg ? msg : "");
     havel_pushnil(H);
+    return HAVEL_OK;
+}
+
+static bool io_keycode_for_keysym(xkb_keysym_t keysym, uint32_t* evdev,
+                                  bool* needsShift) {
+    return havel_wlr_keycode_for_keysym(keysym, evdev, needsShift);
+}
+
+static xkb_keysym_t io_keysym_from_name(std::string name) {
+    if (name == "ctrl" || name == "control") name = "Control_L";
+    else if (name == "alt") name = "Alt_L";
+    else if (name == "shift") name = "Shift_L";
+    else if (name == "super" || name == "meta" || name == "win") name = "Super_L";
+    else if (name == "enter" || name == "return") name = "Return";
+    else if (name == "esc" || name == "escape") name = "Escape";
+    else if (name == "backspace") name = "BackSpace";
+    else if (name == "pageup" || name == "page_up") name = "Prior";
+    else if (name == "pagedown" || name == "page_down") name = "Next";
+    return xkb_keysym_from_name(name.c_str(), XKB_KEYSYM_CASE_INSENSITIVE);
+}
+
+static bool io_inject_keysym(HavelCompositorCtx* ctx, xkb_keysym_t keysym,
+                             bool pressed) {
+    if (!ctx || !ctx->server || !ctx->server->nativeHandle()) return false;
+    uint32_t code = 0;
+    bool needsShift = false;
+    if (!io_keycode_for_keysym(keysym, &code, &needsShift)) return false;
+    auto* native =
+        static_cast<struct havel_wlr_server*>(ctx->server->nativeHandle());
+    if (pressed) {
+        uint32_t shiftCode = 0;
+        if (needsShift) {
+            bool shiftNeedsShift = false;
+            if (!io_keycode_for_keysym(XKB_KEY_Shift_L, &shiftCode,
+                                       &shiftNeedsShift)) return false;
+            if (!havel_wlr_inject_key(native, shiftCode, true)) return false;
+        }
+        if (!havel_wlr_inject_key(native, code, true)) {
+            if (needsShift) havel_wlr_inject_key(native, shiftCode, false);
+            return false;
+        }
+    } else {
+        const bool keyReleased = havel_wlr_inject_key(native, code, false);
+        bool shiftReleased = true;
+        if (needsShift) {
+            uint32_t shiftCode = 0;
+            bool shiftNeedsShift = false;
+            if (!io_keycode_for_keysym(XKB_KEY_Shift_L, &shiftCode,
+                                       &shiftNeedsShift)) return false;
+            shiftReleased = havel_wlr_inject_key(native, shiftCode, false);
+        }
+        return keyReleased && shiftReleased;
+    }
+    return true;
+}
+
+static int hf_io_send_key_state(HavelState* H, bool pressed) {
+    auto* ctx = static_cast<HavelCompositorCtx*>(havel_getuserdata(H));
+    const char* rawName = arg_str(H, 0);
+    const xkb_keysym_t keysym =
+        rawName ? io_keysym_from_name(rawName) : XKB_KEY_NoSymbol;
+    const bool ok = keysym != XKB_KEY_NoSymbol &&
+                    io_inject_keysym(ctx, keysym, pressed);
+    if (!ok) {
+        LOG_WARN("[Havel] io key injection could not resolve or deliver key '%s'",
+                 rawName ? rawName : "");
+    }
+    havel_pushboolean(H, ok ? 1 : 0);
+    return HAVEL_OK;
+}
+
+static int hf_io_key_down(HavelState* H, void*) {
+    return hf_io_send_key_state(H, true);
+}
+
+static int hf_io_key_up(HavelState* H, void*) {
+    return hf_io_send_key_state(H, false);
+}
+
+static int hf_io_send_named_key(HavelState* H, void*) {
+    return hf_io_send_key_state(H, havel_gettop(H) >= 2 &&
+                                   havel_toboolean(H, 1) != 0);
+}
+
+static int hf_io_send_key(HavelState* H, void*) {
+    auto* ctx = static_cast<HavelCompositorCtx*>(havel_getuserdata(H));
+    const char* rawName = arg_str(H, 0);
+    const xkb_keysym_t keysym =
+        rawName ? io_keysym_from_name(rawName) : XKB_KEY_NoSymbol;
+    const bool down = keysym != XKB_KEY_NoSymbol &&
+                      io_inject_keysym(ctx, keysym, true);
+    const bool up = down && io_inject_keysym(ctx, keysym, false);
+    if (!up) {
+        LOG_WARN("[Havel] io.sendKey could not resolve or deliver key '%s'",
+                 rawName ? rawName : "");
+    }
+    havel_pushboolean(H, up ? 1 : 0);
+    return HAVEL_OK;
+}
+
+static int hf_io_send_key_state_value(HavelState* H, void*) {
+    bool pressed = false;
+    if (havel_gettop(H) >= 2) {
+        if (havel_isboolean(H, 1)) {
+            pressed = havel_toboolean(H, 1) != 0;
+        } else if (havel_type(H, 1) == HAVEL_TSTRING) {
+            const char* rawState = arg_str(H, 1);
+            const std::string state = rawState ? rawState : "";
+            if (state == "down" || state == "press") pressed = true;
+            else if (state != "up" && state != "release") {
+                havel_pushboolean(H, 0);
+                return HAVEL_OK;
+            }
+        } else {
+            havel_pushboolean(H, 0);
+            return HAVEL_OK;
+        }
+    }
+    return hf_io_send_key_state(H, pressed);
+}
+
+static int hf_io_send_modifiers(HavelState* H, void*) {
+    auto* ctx = static_cast<HavelCompositorCtx*>(havel_getuserdata(H));
+    const char* rawModifiers = arg_str(H, 0);
+    const std::string modifiers = rawModifiers ? rawModifiers : "";
+    const bool pressed = havel_gettop(H) >= 2 && havel_toboolean(H, 1) != 0;
+    bool ok = true;
+    size_t start = 0;
+    while (start < modifiers.size()) {
+        const size_t end = modifiers.find('+', start);
+        const std::string name = modifiers.substr(
+            start, end == std::string::npos ? std::string::npos : end - start);
+        const xkb_keysym_t keysym = io_keysym_from_name(name);
+        if (name.empty() || keysym == XKB_KEY_NoSymbol ||
+            !io_inject_keysym(ctx, keysym, pressed)) {
+            ok = false;
+            break;
+        }
+        if (end == std::string::npos) break;
+        start = end + 1;
+    }
+    if (!ok) {
+        LOG_WARN("[Havel] io.sendModifiers could not resolve or deliver '%s'",
+                 rawModifiers ? rawModifiers : "");
+    }
+    havel_pushboolean(H, ok ? 1 : 0);
+    return HAVEL_OK;
+}
+
+static int hf_io_sleep_ms(HavelState* H, void*) {
+    auto* ctx = static_cast<HavelCompositorCtx*>(havel_getuserdata(H));
+    const int64_t duration = arg_int(H, 0);
+    if (!ctx || !ctx->vm || duration < 0) {
+        havel_pushboolean(H, 0);
+        return HAVEL_OK;
+    }
+    ctx->vm->suspendOrSleepMs(duration);
+    havel_pushboolean(H, 1);
+    return HAVEL_OK;
+}
+
+static bool next_utf8_codepoint(const std::string& text, size_t* offset,
+                                uint32_t* codepoint) {
+    const auto* bytes = reinterpret_cast<const unsigned char*>(text.data());
+    const size_t length = text.size();
+    if (*offset >= length) return false;
+    const unsigned char first = bytes[(*offset)++];
+    int continuationCount = 0;
+    uint32_t value = 0;
+    if (first < 0x80) value = first;
+    else if ((first & 0xE0) == 0xC0) {
+        continuationCount = 1;
+        value = first & 0x1F;
+    } else if ((first & 0xF0) == 0xE0) {
+        continuationCount = 2;
+        value = first & 0x0F;
+    } else if ((first & 0xF8) == 0xF0) {
+        continuationCount = 3;
+        value = first & 0x07;
+    } else {
+        return false;
+    }
+    if (*offset + static_cast<size_t>(continuationCount) > length) return false;
+    for (int i = 0; i < continuationCount; ++i) {
+        const unsigned char next = bytes[(*offset)++];
+        if ((next & 0xC0) != 0x80) return false;
+        value = (value << 6) | (next & 0x3F);
+    }
+    if ((continuationCount == 1 && value < 0x80) ||
+        (continuationCount == 2 && value < 0x800) ||
+        (continuationCount == 3 && value < 0x10000) ||
+        value > 0x10FFFF || (value >= 0xD800 && value <= 0xDFFF)) {
+        return false;
+    }
+    *codepoint = value;
+    return true;
+}
+
+static int hf_io_send_text(HavelState* H, void*) {
+    auto* ctx = static_cast<HavelCompositorCtx*>(havel_getuserdata(H));
+    const char* rawText = arg_str(H, 0);
+    const std::string text = rawText ? rawText : "";
+    bool ok = ctx && ctx->server && ctx->server->nativeHandle();
+    size_t offset = 0;
+    while (ok && offset < text.size()) {
+        uint32_t codepoint = 0;
+        if (!next_utf8_codepoint(text, &offset, &codepoint)) {
+            ok = false;
+            break;
+        }
+        const xkb_keysym_t keysym = xkb_utf32_to_keysym(codepoint);
+        uint32_t code = 0;
+        bool needsShift = false;
+        if (keysym == XKB_KEY_NoSymbol ||
+            !io_keycode_for_keysym(keysym, &code, &needsShift)) {
+            ok = false;
+            break;
+        }
+        auto* native =
+            static_cast<struct havel_wlr_server*>(ctx->server->nativeHandle());
+        if (needsShift) {
+            uint32_t shiftCode = 0;
+            bool shiftNeedsShift = false;
+            if (!io_keycode_for_keysym(XKB_KEY_Shift_L, &shiftCode,
+                                       &shiftNeedsShift)) {
+                ok = false;
+                break;
+            }
+            if (!havel_wlr_inject_key(native, shiftCode, true)) {
+                ok = false;
+                break;
+            }
+        }
+        const bool keyPressed = havel_wlr_inject_key(native, code, true);
+        const bool keyReleased = keyPressed &&
+            havel_wlr_inject_key(native, code, false);
+        if (!keyPressed || !keyReleased) {
+            if (needsShift) {
+                uint32_t shiftCode = 0;
+                bool shiftNeedsShift = false;
+                if (io_keycode_for_keysym(XKB_KEY_Shift_L, &shiftCode,
+                                          &shiftNeedsShift)) {
+                    havel_wlr_inject_key(native, shiftCode, false);
+                }
+            }
+            ok = false;
+            break;
+        }
+        if (needsShift) {
+            uint32_t shiftCode = 0;
+            bool shiftNeedsShift = false;
+            if (!io_keycode_for_keysym(XKB_KEY_Shift_L, &shiftCode,
+                                       &shiftNeedsShift)) {
+                ok = false;
+                break;
+            }
+            if (!havel_wlr_inject_key(native, shiftCode, false)) {
+                ok = false;
+                break;
+            }
+        }
+    }
+    if (!ok) {
+        LOG_WARN("[Havel] io.sendKeys stopped at unsupported or invalid text");
+    }
+    havel_pushboolean(H, ok ? 1 : 0);
+    return HAVEL_OK;
+}
+
+static bool io_pointer_position(HavelCompositorCtx* ctx, double* x, double* y) {
+    return ctx && ctx->server && ctx->server->nativeHandle() &&
+           havel_wlr_get_pointer(
+               static_cast<struct havel_wlr_server*>(ctx->server->nativeHandle()),
+               x, y);
+}
+
+static int hf_io_mouse_move(HavelState* H, void*) {
+    auto* ctx = static_cast<HavelCompositorCtx*>(havel_getuserdata(H));
+    double x = 0, y = 0;
+    const bool ok = io_pointer_position(ctx, &x, &y) &&
+        havel_wlr_warp_pointer(
+            static_cast<struct havel_wlr_server*>(ctx->server->nativeHandle()),
+            x + havel_tonumber(H, 0), y + havel_tonumber(H, 1));
+    havel_pushboolean(H, ok ? 1 : 0);
+    return HAVEL_OK;
+}
+
+static int hf_io_mouse_move_to(HavelState* H, void*) {
+    auto* ctx = static_cast<HavelCompositorCtx*>(havel_getuserdata(H));
+    const bool ok = ctx && ctx->server && ctx->server->nativeHandle() &&
+        havel_wlr_warp_pointer(
+            static_cast<struct havel_wlr_server*>(ctx->server->nativeHandle()),
+            havel_tonumber(H, 0), havel_tonumber(H, 1));
+    havel_pushboolean(H, ok ? 1 : 0);
+    return HAVEL_OK;
+}
+
+static uint32_t io_mouse_button(int64_t button) {
+    static constexpr uint32_t buttons[] = {
+        BTN_LEFT, BTN_MIDDLE, BTN_RIGHT, BTN_SIDE, BTN_EXTRA
+    };
+    return button > 0 && button <= static_cast<int64_t>(std::size(buttons))
+        ? buttons[button - 1] : 0;
+}
+
+static bool io_set_mouse_button(HavelCompositorCtx* ctx, int64_t button,
+                                bool pressed) {
+    const uint32_t code = io_mouse_button(button);
+    return code != 0 && ctx && ctx->server && ctx->server->nativeHandle() &&
+        havel_wlr_click_pointer(
+            static_cast<struct havel_wlr_server*>(ctx->server->nativeHandle()),
+            code, pressed);
+}
+
+static int hf_io_mouse_click(HavelState* H, void*) {
+    auto* ctx = static_cast<HavelCompositorCtx*>(havel_getuserdata(H));
+    const int64_t button = havel_gettop(H) ? arg_int(H, 0) : 1;
+    const bool down = io_set_mouse_button(ctx, button, true);
+    const bool up = down && io_set_mouse_button(ctx, button, false);
+    havel_pushboolean(H, up ? 1 : 0);
+    return HAVEL_OK;
+}
+
+static int hf_io_mouse_down(HavelState* H, void*) {
+    auto* ctx = static_cast<HavelCompositorCtx*>(havel_getuserdata(H));
+    const int64_t button = havel_gettop(H) ? arg_int(H, 0) : 1;
+    havel_pushboolean(H, io_set_mouse_button(ctx, button, true) ? 1 : 0);
+    return HAVEL_OK;
+}
+
+static int hf_io_mouse_up(HavelState* H, void*) {
+    auto* ctx = static_cast<HavelCompositorCtx*>(havel_getuserdata(H));
+    const int64_t button = havel_gettop(H) ? arg_int(H, 0) : 1;
+    havel_pushboolean(H, io_set_mouse_button(ctx, button, false) ? 1 : 0);
+    return HAVEL_OK;
+}
+
+static int hf_io_scroll(HavelState* H, void*) {
+    auto* ctx = static_cast<HavelCompositorCtx*>(havel_getuserdata(H));
+    if (!ctx || !ctx->server || !ctx->server->nativeHandle()) {
+        havel_pushboolean(H, 0);
+        return HAVEL_OK;
+    }
+    havel_wlr_scroll_pointer(
+        static_cast<struct havel_wlr_server*>(ctx->server->nativeHandle()),
+        havel_gettop(H) >= 2 ? havel_tonumber(H, 1) : 0,
+        havel_tonumber(H, 0));
+    havel_pushboolean(H, 1);
+    return HAVEL_OK;
+}
+
+static int hf_io_get_mouse_position(HavelState* H, void*) {
+    auto* ctx = static_cast<HavelCompositorCtx*>(havel_getuserdata(H));
+    double x = -1, y = -1;
+    const bool ok = io_pointer_position(ctx, &x, &y);
+    if (!ok) {
+        havel_pushnil(H);
+        return HAVEL_OK;
+    }
+    havel_pushobject(H);
+    havel_pushnumber(H, x);
+    havel_setfield(H, -2, "x");
+    havel_pushnumber(H, y);
+    havel_setfield(H, -2, "y");
+    return HAVEL_OK;
+}
+
+static int hf_system_has_module(HavelState* H, void*) {
+    auto* ctx = (HavelCompositorCtx*)havel_getuserdata(H);
+    bool available = false;
+    if (ctx && ctx->vm && havel_type(H, 0) == HAVEL_TSTRING) {
+        const char* name = arg_str(H, 0);
+        if (name && *name) {
+            const std::string prefix = std::string(name) + ".";
+            for (const std::string& functionName : ctx->vm->getHostFunctionNames()) {
+                if (functionName.compare(0, prefix.size(), prefix) == 0) {
+                    available = true;
+                    break;
+                }
+            }
+        }
+    }
+    havel_pushboolean(H, available ? 1 : 0);
     return HAVEL_OK;
 }
 
@@ -1324,23 +1715,23 @@ static int hf_plugin_config(HavelState* H, void*) {
 
 // io.injectKey(code, pressed): script-driven input synthesis, the
 // Wayland equivalent of the monorepo's X11 io.send. Feeds the key
-// through the seat's current keyboard - the full compositor dispatch
-// chain runs (keybindings, plugins), exactly like a real keypress.
+// through the compositor's persistent virtual keyboard or current seat
+// keyboard, and reports when neither can accept the event.
 // Code is the evdev keycode (the handler adds 8 for xkb).
-extern "C" void havel_wlr_inject_key(struct havel_wlr_server*, uint32_t, bool);
 extern "C" void havel_wlr_schedule_screenshot(struct havel_wlr_server*);
 static int hf_inject_key(HavelState* H, void*) {
     auto* ctx = (HavelCompositorCtx*)havel_getuserdata(H);
     int64_t code = arg_int(H, 0);
     int pressed = havel_gettop(H) >= 2 ? havel_toboolean(H, 1) : 1;
+    bool sent = false;
     if (ctx && ctx->server && code >= 0) {
         void* native = ctx->server->nativeHandle();
         if (native) {
-            havel_wlr_inject_key((struct havel_wlr_server*)native,
-                                  (uint32_t)code, pressed != 0);
+            sent = havel_wlr_inject_key((struct havel_wlr_server*)native,
+                                        (uint32_t)code, pressed != 0);
         }
     }
-    havel_pushnil(H);
+    havel_pushboolean(H, sent ? 1 : 0);
     return HAVEL_OK;
 }
 
@@ -1615,7 +2006,7 @@ bool HavelHost::init(Server* server) {
         m_vm, &scheduler, m_eventQueue.get());
     m_executionEngine->setScriptReady(true);
 
-    m_context = std::make_unique<HavelCompositorCtx>(HavelCompositorCtx{server});
+    m_context = std::make_unique<HavelCompositorCtx>(HavelCompositorCtx{server, m_vm});
     havel_setuserdata(m_H, m_context.get());
 
     // The SDK-side compiler hook self-registers through a static
@@ -1775,6 +2166,37 @@ void HavelHost::registerHostFunctions() {
     havel_pop(m_H, 1);
     havel_pushcfunction_with_ctx(m_H, hf_inject_key, nullptr, "io.injectKey");
     havel_pop(m_H, 1);
+    struct IoFn { int (*fn)(HavelState*, void*); const char* name; };
+    const IoFn ioFns[] = {
+        {hf_io_send_text,            "io._send"},
+        {hf_io_send_named_key,       "io._sendX11Key"},
+        {hf_io_send_key,             "io.sendKey"},
+        {hf_io_send_text,            "io.sendKeys"},
+        {hf_io_send_text,            "io.sendText"},
+        {hf_io_key_down,             "io.keyDown"},
+        {hf_io_key_up,               "io.keyUp"},
+        {hf_io_send_key_state_value, "io.sendKeyState"},
+        {hf_io_send_modifiers,       "io.sendModifiers"},
+        {hf_io_sleep_ms,             "io._sleepMs"},
+        {hf_io_mouse_move,           "io._mouseMove"},
+        {hf_io_mouse_move_to,        "io._mouseMoveTo"},
+        {hf_io_mouse_click,          "io._mouseClick"},
+        {hf_io_mouse_down,           "io._mouseDown"},
+        {hf_io_mouse_up,             "io._mouseUp"},
+        {hf_io_scroll,               "io._scroll"},
+        {hf_io_get_mouse_position,   "io._getMousePosition"},
+        {hf_io_mouse_move,           "io.mouseMove"},
+        {hf_io_mouse_move_to,        "io.mouseMoveTo"},
+        {hf_io_mouse_click,          "io.mouseClick"},
+        {hf_io_mouse_down,           "io.mousePress"},
+        {hf_io_mouse_up,             "io.mouseRelease"},
+        {hf_io_scroll,               "io.scroll"},
+        {hf_io_get_mouse_position,   "io.getMousePosition"},
+    };
+    for (const IoFn& f : ioFns) {
+        havel_pushcfunction_with_ctx(m_H, f.fn, nullptr, f.name);
+        havel_pop(m_H, 1);
+    }
     havel_pushcfunction_with_ctx(m_H, hf_screenshot_capture, nullptr,
                                  "screenshot.captureAsync");
     havel_pop(m_H, 1);
@@ -1827,6 +2249,21 @@ void HavelHost::registerHostFunctions() {
         havel_pushcfunction_with_ctx(m_H, f.fn, nullptr, f.name);
         havel_pop(m_H, 1);
     }
+
+    havel_pushcfunction_with_ctx(m_H, hf_system_has_module, nullptr,
+                                 "system.hasModule");
+    havel_pop(m_H, 1);
+    havel::compiler::VMApi systemApi(*m_vm);
+    havel::compiler::Value systemObject = havel::compiler::Value::makeNull();
+    if (!systemApi.findGlobalValue("system", &systemObject) ||
+        !systemObject.isObjectId()) {
+        systemObject = systemApi.makeObject();
+        systemApi.setGlobal("system", systemObject);
+    }
+    systemApi.setField(
+        systemObject, "hasModule",
+        havel::compiler::Value::makeHostFuncId(
+            m_vm->getHostFunctionIndex("system.hasModule")));
 }
 
 void HavelHost::queueScreenshotCapture(CallbackHandle callback) {

@@ -5265,6 +5265,49 @@ static const char *SELF_KBD_KEYMAP = \
     "xkb_symbols { include \"pc+us+inet(evdev)\" };\n"
     "};\n";
 
+static struct xkb_context *inject_xkb_context;
+static struct xkb_keymap *inject_xkb_keymap;
+static pthread_once_t inject_xkb_keymap_once = PTHREAD_ONCE_INIT;
+
+static void init_inject_xkb_keymap(void) {
+    inject_xkb_context = xkb_context_new(XKB_CONTEXT_NO_FLAGS);
+    if (!inject_xkb_context) return;
+    inject_xkb_keymap = xkb_keymap_new_from_string(
+        inject_xkb_context, SELF_KBD_KEYMAP, XKB_KEYMAP_FORMAT_TEXT_V1,
+        XKB_KEYMAP_COMPILE_NO_FLAGS);
+}
+
+bool havel_wlr_keycode_for_keysym(uint32_t keysym, uint32_t *evdev_code,
+                                  bool *needs_shift) {
+    if (!evdev_code || !needs_shift) return false;
+    pthread_once(&inject_xkb_keymap_once, init_inject_xkb_keymap);
+    if (!inject_xkb_keymap) return false;
+
+    xkb_keycode_t min = xkb_keymap_min_keycode(inject_xkb_keymap);
+    xkb_keycode_t max = xkb_keymap_max_keycode(inject_xkb_keymap);
+    for (xkb_keycode_t code = min; code <= max; ++code) {
+        if (code < 8) continue;
+        xkb_layout_index_t layouts = xkb_keymap_num_layouts(inject_xkb_keymap);
+        for (xkb_layout_index_t layout = 0; layout < layouts; ++layout) {
+            xkb_level_index_t levels = xkb_keymap_num_levels_for_key(
+                inject_xkb_keymap, code, layout);
+            for (xkb_level_index_t level = 0; level < levels && level < 2; ++level) {
+                const xkb_keysym_t *symbols = NULL;
+                int count = xkb_keymap_key_get_syms_by_level(
+                    inject_xkb_keymap, code, layout, level, &symbols);
+                for (int i = 0; i < count; ++i) {
+                    if (symbols[i] == keysym) {
+                        *evdev_code = code - 8;
+                        *needs_shift = level == 1;
+                        return true;
+                    }
+                }
+            }
+        }
+    }
+    return false;
+}
+
 static void self_kbd_reg_global(void *data, struct wl_registry *r,
                                  uint32_t name, const char *iface, uint32_t ver) {
     (void)data; (void)ver;
@@ -5341,9 +5384,9 @@ static void *self_kbd_thread(void *arg) {
 // as it would for a real keypress. The global-hotkey path the monorepo's
 // io.send was written for (X11 evdev grabs) has no meaning under a
 // compositor that owns the seat - this is its Wayland equivalent.
-void havel_wlr_inject_key(struct havel_wlr_server *server, uint32_t keycode,
+bool havel_wlr_inject_key(struct havel_wlr_server *server, uint32_t keycode,
                           bool pressed) {
-    if (!server) return;
+    if (!server) return false;
 
     struct wlr_keyboard_key_event event = {0};
     event.keycode = keycode;  // raw evdev; the key handler applies the +8 xkb offset
@@ -5356,9 +5399,9 @@ void havel_wlr_inject_key(struct havel_wlr_server *server, uint32_t keycode,
     if (self_kbd.ready && self_kbd.kbd) {
         pthread_mutex_lock(&self_kbd.lock);
         zwp_virtual_keyboard_v1_key(self_kbd.kbd, event.time_msec, keycode, event.state);
-        wl_display_flush(self_kbd.display);
+        int flush_result = wl_display_flush(self_kbd.display);
         pthread_mutex_unlock(&self_kbd.lock);
-        return;
+        return flush_result >= 0;
     }
 
     // Fallback: the seat's current keyboard (a client's virtual keyboard
@@ -5367,12 +5410,13 @@ void havel_wlr_inject_key(struct havel_wlr_server *server, uint32_t keycode,
         struct wlr_keyboard *keyboard = wlr_seat_get_keyboard(server->seat);
         if (keyboard) {
             wlr_keyboard_notify_key(keyboard, &event);
-            return;
+            return true;
         }
     }
 
     LOG_WARN("[Inject] No keyboard available (self-keyboard not ready, no seat keyboard) - key 0x%x dropped",
              keycode);
+    return false;
 }
 
 void havel_wlr_schedule_screenshot(struct havel_wlr_server *server) {

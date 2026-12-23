@@ -426,6 +426,13 @@ else
     cat /tmp/havel-screenshot-out.txt | tail -8
 fi
 
+if HAVEL_IPC_SOCKET="$SOCK" python3 tests/runtime/io_capabilities_probe.py --log "$LOG" >/tmp/havel-io-capabilities-out.txt 2>&1; then
+    report 0 "Havel IO keyboard/mouse adapters and capability discovery"
+else
+    report 1 "Havel IO capability discovery"
+    cat /tmp/havel-io-capabilities-out.txt | tail -8
+fi
+
 # The real user-facing hotkey forms through the embedded interpreter:
 # sugar (^+F2 => {...} lowers to hotkey.register) and host fn
 # (keybind("Meta+F3", fn())). Both must register and fire via injection.

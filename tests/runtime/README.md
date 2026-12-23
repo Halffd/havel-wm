@@ -27,7 +27,15 @@ input:
    trigger the spawn_terminal keybinding, Meta+2 the workspace_2 binding
 6. **Havel screenshot** — asynchronous `screenshot.captureAsync` returns a
    readable `rgba8` pixel buffer from the headless primary output
-7. **language-syntax hotkeys** (second compositor instance, its own
+7. **Havel IO adapter** — `io.sendKey` fires a registered hotkey through the
+   compositor's virtual keyboard; text injection and absolute/relative
+   pointer movement are exercised in the isolated session. Capability
+   discovery reports `io` available and host-only `io.devices` unavailable.
+   Device enumeration, evdev grabs/remapping, and physical lock/key-state
+   queries are not exposed by this compositor adapter. Availability is
+   derived from registered `module.function` host names, not a separately
+   maintained list.
+8. **language-syntax hotkeys** (second compositor instance, its own
    `HAVEL_IPC_SOCKET`, config.hv loaded by the embed):
    - `^+F2 => {}` sugar and `keybind("Meta+F3", fn)` both register and
      fire through the same dispatch (external injection)
@@ -37,13 +45,14 @@ input:
      the chunk-pin regression signature was 139 triggers / 0 closure
      logs, so presence-only checks are not enough)
 
-18 checks total; exit 0 = all pass. On failure the compositor log is
+19 checks total; exit 0 = all pass. On failure the compositor log is
 preserved at the path printed in the output.
 
 ## Files
 
 - `run_runtime_tests.sh` — orchestration; runs each phase, prints PASS/FAIL
 - `ipc_probe.py` — JSON-RPC probe client (valid + hostile cases)
+- `io_capabilities_probe.py` — isolated capability-discovery regression probe
 - `inject_keys.c` — tiny zwp_virtual_keyboard_v1 injector (wayland-client)
 - `virtual-keyboard-unstable-v1.xml` — protocol XML for wayland-scanner
 
