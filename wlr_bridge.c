@@ -92,6 +92,31 @@ static uint64_t get_monotonic_time_ms(void) {
 
 #define HAVEL_WORKSPACE_COUNT 10
 
+// Environment overrides for the spawned Xwayland process on NVIDIA drivers.
+// wlroots starts Xwayland from an idle source, so overrides are set before
+// wlr_xwayland_create() and restored from an idle source added right after it.
+struct havel_xwayland_env {
+    char *old_no_glamor;
+    char *old_egl_vendor;
+};
+
+static void restore_xwayland_env(void *data) {
+    struct havel_xwayland_env *env = data;
+    if (env->old_no_glamor) {
+        setenv("XWAYLAND_NO_GLAMOR", env->old_no_glamor, 1);
+        free(env->old_no_glamor);
+    } else {
+        unsetenv("XWAYLAND_NO_GLAMOR");
+    }
+    if (env->old_egl_vendor) {
+        setenv("__EGL_VENDOR_LIBRARY_FILENAMES", env->old_egl_vendor, 1);
+        free(env->old_egl_vendor);
+    } else {
+        unsetenv("__EGL_VENDOR_LIBRARY_FILENAMES");
+    }
+    free(env);
+}
+
 // ============================================================================
 // C++ → C Callback Storage
 // ============================================================================
@@ -4173,7 +4198,43 @@ havel_wlr_server_t* havel_wlr_create(void) {
     // created the surface, then died ("Restarting Xwayland (lazy)" loop,
     // clients got "X connection broken" - observed live). An eager server
     // starts at compositor boot and stays up.
+    //
+    // NVIDIA proprietary: Xwayland glamor init aborts in libepoxy on this
+    // stack ("No provider of eglGetCurrentContext found. Requires one of:
+    // EGL 14"). Known NVIDIA+Xwayland glamor incompatibility (Pascal+).
+    // Even with glamor disabled, swrast EGL calls can dispatch to
+    // libEGL_nvidia and segfault in libnvidia-egl-gbm, so prefer the Mesa
+    // EGL vendor for the Xwayland process. Overrides respect user settings
+    // and are scoped to Xwayland's fork via idle-source ordering.
+    struct havel_xwayland_env *xwayland_env = NULL;
+    if (access("/proc/driver/nvidia/version", F_OK) == 0) {
+        const char *old_no_glamor = getenv("XWAYLAND_NO_GLAMOR");
+        const char *old_egl_vendor = getenv("__EGL_VENDOR_LIBRARY_FILENAMES");
+        xwayland_env = calloc(1, sizeof(*xwayland_env));
+        if (xwayland_env) {
+            xwayland_env->old_no_glamor = old_no_glamor ? strdup(old_no_glamor) : NULL;
+            xwayland_env->old_egl_vendor = old_egl_vendor ? strdup(old_egl_vendor) : NULL;
+            if (!old_no_glamor) {
+                setenv("XWAYLAND_NO_GLAMOR", "1", 1);
+                LOG_INFO("[XWayland] NVIDIA driver detected, setting XWAYLAND_NO_GLAMOR=1 for Xwayland");
+            }
+            if (!old_egl_vendor &&
+                access("/usr/share/glvnd/egl_vendor.d/50_mesa.json", F_OK) == 0) {
+                setenv("__EGL_VENDOR_LIBRARY_FILENAMES",
+                       "/usr/share/glvnd/egl_vendor.d/50_mesa.json", 1);
+                LOG_INFO("[XWayland] NVIDIA driver detected, preferring Mesa EGL vendor for Xwayland");
+            }
+        }
+    }
+
     server->xwayland = wlr_xwayland_create(server->display, server->compositor, false);
+    if (xwayland_env) {
+        // wlroots forks Xwayland in an idle source added by wlr_xwayland_create().
+        // Adding ours afterwards makes it run right after the fork, restoring the
+        // compositor env before any child apps are launched.
+        wl_event_loop_add_idle(wl_display_get_event_loop(server->display),
+                               restore_xwayland_env, xwayland_env);
+    }
     if (server->xwayland) {
         server->new_xwayland_surface.notify = server_new_xwayland_surface;
         wl_signal_add(&server->xwayland->events.new_surface, &server->new_xwayland_surface);
