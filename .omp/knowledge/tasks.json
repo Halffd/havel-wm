@@ -1,5 +1,869 @@
 {
   "version": 1,
-  "updatedAt": "2026-12-13T12:13:54.982Z",
-  "tasks": {}
+  "updatedAt": "2026-12-18T21:44:44.416Z",
+  "tasks": {
+    "phase-zero-refresh": {
+      "id": "phase-zero-refresh",
+      "title": "Refresh implementation-backed architecture recovery map",
+      "status": "open",
+      "createdAt": "2026-12-13T12:38:18.707Z",
+      "notes": [
+        {
+          "at": "2026-12-13T12:38:18.732Z",
+          "agent": "omp-01a252aa",
+          "text": "claimed docs/ARCHITECTURE_MAP.md, .omp/knowledge/STATE.md (session 01a252aa-3487-7190-980b-19c1981430d0)"
+        },
+        {
+          "at": "2026-12-13T15:35:43.356Z",
+          "agent": "cli",
+          "text": "released"
+        }
+      ],
+      "files": [
+        ".omp/knowledge/STATE.md",
+        "docs/ARCHITECTURE_MAP.md"
+      ],
+      "owner": null,
+      "heartbeatAt": "2026-12-13T14:39:30.139Z",
+      "updatedAt": "2026-12-13T15:35:43.387Z"
+    },
+    "module-load-proof": {
+      "id": "module-load-proof",
+      "title": "plugin loadability check + commit",
+      "status": "open",
+      "createdAt": "2026-12-14T00:10:43.342Z",
+      "notes": [
+        {
+          "at": "2026-12-14T00:10:43.343Z",
+          "agent": "omp-01a17202",
+          "text": "claimed CMakeLists.txt, src/wm/core/Server.cpp, src/wm/havel/HavelHost.cpp (session 01a17202-6c32-7096-882d-a06f548118aa)"
+        },
+        {
+          "at": "2026-12-14T04:37:05.119Z",
+          "agent": "cli",
+          "text": "done: build+test proof for module loading complete: make havel-wm rc=0 with HAVEL_ARCHIVE_DIR=build-debug; 8 unit binaries rc=0 (embed/keybinding/window-rules/scene-graph/keybinding-manager/renderer-selection/app-icons 25-25/font 18-18); runtime havel_eval proof use compositor->havel-wm, sys, shell, ffi, window all load; stale ffi plugin rebuilt (make havel_mod_ffi). Details in .omp/knowledge/verification/module-load-proof-2026-12-14.md."
+        },
+        {
+          "at": "2026-12-14T05:05:07.840Z",
+          "agent": "omp-01a17202",
+          "text": "claimed CMakeLists.txt (session 01a17202-6c32-7096-882d-a06f548118aa)"
+        },
+        {
+          "at": "2026-12-14T05:08:12.259Z",
+          "agent": "omp-01a17202",
+          "text": "claimed CMakeLists.txt (session 01a17202-6c32-7096-882d-a06f548118aa)"
+        },
+        {
+          "at": "2026-12-14T05:08:29.153Z",
+          "agent": "omp-01a17202",
+          "text": "claimed CMakeLists.txt (session 01a17202-6c32-7096-882d-a06f548118aa)"
+        },
+        {
+          "at": "2026-12-14T05:08:51.901Z",
+          "agent": "omp-01a17202",
+          "text": "claimed CMakeLists.txt (session 01a17202-6c32-7096-882d-a06f548118aa)"
+        },
+        {
+          "at": "2026-12-14T05:09:22.499Z",
+          "agent": "omp-01a17202",
+          "text": "claimed CMakeLists.txt (session 01a17202-6c32-7096-882d-a06f548118aa)"
+        },
+        {
+          "at": "2026-12-14T05:09:35.388Z",
+          "agent": "omp-01a17202",
+          "text": "claimed CMakeLists.txt (session 01a17202-6c32-7096-882d-a06f548118aa)"
+        },
+        {
+          "at": "2026-12-14T05:09:51.035Z",
+          "agent": "omp-01a17202",
+          "text": "claimed CMakeLists.txt (session 01a17202-6c32-7096-882d-a06f548118aa)"
+        },
+        {
+          "at": "2026-12-14T05:10:06.045Z",
+          "agent": "omp-01a17202",
+          "text": "claimed CMakeLists.txt (session 01a17202-6c32-7096-882d-a06f548118aa)"
+        },
+        {
+          "at": "2026-12-14T05:10:22.402Z",
+          "agent": "omp-01a17202",
+          "text": "claimed CMakeLists.txt (session 01a17202-6c32-7096-882d-a06f548118aa)"
+        },
+        {
+          "at": "2026-12-14T05:13:16.024Z",
+          "agent": "omp-01a17202",
+          "text": "claimed CMakeLists.txt (session 01a17202-6c32-7096-882d-a06f548118aa)"
+        },
+        {
+          "at": "2026-12-14T05:13:24.972Z",
+          "agent": "omp-01a17202",
+          "text": "claimed CMakeLists.txt (session 01a17202-6c32-7096-882d-a06f548118aa)"
+        },
+        {
+          "at": "2026-12-14T05:13:36.168Z",
+          "agent": "omp-01a17202",
+          "text": "claimed CMakeLists.txt (session 01a17202-6c32-7096-882d-a06f548118aa)"
+        },
+        {
+          "at": "2026-12-14T05:13:48.949Z",
+          "agent": "omp-01a17202",
+          "text": "claimed CMakeLists.txt (session 01a17202-6c32-7096-882d-a06f548118aa)"
+        },
+        {
+          "at": "2026-12-14T05:14:00.201Z",
+          "agent": "omp-01a17202",
+          "text": "claimed CMakeLists.txt (session 01a17202-6c32-7096-882d-a06f548118aa)"
+        },
+        {
+          "at": "2026-12-14T05:15:26.093Z",
+          "agent": "cli",
+          "text": "done: committed b7849bb and pushed: module search paths + plugin loading + stale-plugin configure check. Default configure verified rc=0, all five module loads proven over havel_eval."
+        },
+        {
+          "at": "2026-12-14T05:15:27.306Z",
+          "agent": "omp-01a17202",
+          "text": "released"
+        }
+      ],
+      "files": [
+        "CMakeLists.txt",
+        "src/wm/core/Server.cpp",
+        "src/wm/havel/HavelHost.cpp"
+      ],
+      "owner": null,
+      "heartbeatAt": "2026-12-14T05:14:00.201Z",
+      "updatedAt": "2026-12-14T05:15:27.307Z",
+      "summary": "committed b7849bb and pushed: module search paths + plugin loading + stale-plugin configure check. Default configure verified rc=0, all five module loads proven over havel_eval."
+    },
+    "phase-one-native-stability": {
+      "id": "phase-one-native-stability",
+      "title": "Phase One native compositor stability",
+      "status": "open",
+      "createdAt": "2026-12-14T00:20:45.494Z",
+      "notes": [
+        {
+          "at": "2026-12-14T00:20:45.522Z",
+          "agent": "omp-01a252aa",
+          "text": "claimed docs/ARCHITECTURE_MAP.md, .omp/knowledge/STATE.md (session 01a252aa-3487-7190-980b-19c1981430d0)"
+        },
+        {
+          "at": "2026-12-17T03:45:26.398Z",
+          "agent": "cli",
+          "text": "released"
+        }
+      ],
+      "files": [
+        ".omp/knowledge/STATE.md",
+        "docs/ARCHITECTURE_MAP.md"
+      ],
+      "owner": null,
+      "heartbeatAt": "2026-12-16T23:33:01.196Z",
+      "updatedAt": "2026-12-17T03:45:26.399Z"
+    },
+    "xwayland-critical-regressions": {
+      "id": "xwayland-critical-regressions",
+      "title": "Fix XWayland critical native regressions",
+      "status": "done",
+      "createdAt": "2026-12-14T00:54:24.988Z",
+      "notes": [
+        {
+          "at": "2026-12-14T00:54:25.015Z",
+          "agent": "omp-01a252aa",
+          "text": "claimed wlr_bridge.c, src/wm/plugins/ServerDecorationPlugin.cpp, src/wm/render/OverlayRenderer.cpp, tests/runtime/xwayland_regression.c, tests/runtime/xwayland_regression.py, tests/runtime/run_runtime_tests.sh (session 01a252aa-3487-7190-980b-19c1981430d0)"
+        },
+        {
+          "at": "2026-12-14T09:56:57.129Z",
+          "agent": "cli",
+          "text": "done: Fixed XWayland activation, keyboard capabilities and frame-done delivery; focused regression 9/9 plus keybinding/window-rule tests and scene graph 11/11 passed."
+        }
+      ],
+      "files": [
+        "src/wm/plugins/ServerDecorationPlugin.cpp",
+        "src/wm/render/OverlayRenderer.cpp",
+        "tests/runtime/run_runtime_tests.sh",
+        "tests/runtime/xwayland_regression.c",
+        "tests/runtime/xwayland_regression.py",
+        "wlr_bridge.c"
+      ],
+      "owner": null,
+      "heartbeatAt": "2026-12-14T08:07:25.468Z",
+      "updatedAt": "2026-12-14T09:56:57.081Z",
+      "summary": "Fixed XWayland activation, keyboard capabilities and frame-done delivery; focused regression 9/9 plus keybinding/window-rule tests and scene graph 11/11 passed."
+    },
+    "xwayland-regression-docs": {
+      "id": "xwayland-regression-docs",
+      "title": "Document verified XWayland native fixes",
+      "status": "done",
+      "createdAt": "2026-12-14T09:17:38.825Z",
+      "notes": [
+        {
+          "at": "2026-12-14T09:17:38.844Z",
+          "agent": "omp-01a252aa",
+          "text": "claimed docs/XWAYLAND_CHECKLIST.md, tests/runtime/README.md (session 01a252aa-3487-7190-980b-19c1981430d0)"
+        },
+        {
+          "at": "2026-12-14T09:57:35.899Z",
+          "agent": "cli",
+          "text": "done: Documented verified fixes, focused regression usage, current evidence and real-DRM limits."
+        }
+      ],
+      "files": [
+        "docs/XWAYLAND_CHECKLIST.md",
+        "tests/runtime/README.md"
+      ],
+      "owner": null,
+      "heartbeatAt": "2026-12-14T09:17:38.844Z",
+      "updatedAt": "2026-12-14T09:57:35.873Z",
+      "summary": "Documented verified fixes, focused regression usage, current evidence and real-DRM limits."
+    },
+    "xdg-decoration-native": {
+      "id": "xdg-decoration-native",
+      "title": "Fix duplicate CSD and SSD titlebars",
+      "status": "done",
+      "createdAt": "2026-12-14T11:32:08.814Z",
+      "notes": [
+        {
+          "at": "2026-12-14T11:32:09.315Z",
+          "agent": "omp-01a252aa",
+          "text": "claimed wlr_bridge.c (session 01a252aa-3487-7190-980b-19c1981430d0)"
+        },
+        {
+          "at": "2026-12-14T19:14:33.306Z",
+          "agent": "cli",
+          "text": "done: xdg-decoration-v1 SSD negotiation implemented with initialization-safe first commit handling. foot renders one titlebar and tears down without assertions."
+        }
+      ],
+      "files": [
+        "wlr_bridge.c"
+      ],
+      "owner": null,
+      "heartbeatAt": "2026-12-14T19:08:24.799Z",
+      "updatedAt": "2026-12-14T19:14:33.251Z",
+      "summary": "xdg-decoration-v1 SSD negotiation implemented with initialization-safe first commit handling. foot renders one titlebar and tears down without assertions."
+    },
+    "phase-one-acceptance": {
+      "id": "phase-one-acceptance",
+      "title": "Phase One acceptance suite: output, real-client, input, workspaces",
+      "status": "open",
+      "createdAt": "2026-12-14T15:36:32.926Z",
+      "notes": [
+        {
+          "at": "2026-12-14T15:36:32.927Z",
+          "agent": "omp-01a17202",
+          "text": "claimed tests/runtime/run_runtime_tests.sh, tests/runtime/ipc_probe.py (session 01a17202-6c32-7096-882d-a06f548118aa)"
+        },
+        {
+          "at": "2026-12-14T19:33:04.998Z",
+          "agent": "omp-01a17202",
+          "text": "claimed tests/runtime/run_runtime_tests.sh, tests/runtime/ipc_probe.py (session 01a17202-6c32-7096-882d-a06f548118aa)"
+        },
+        {
+          "at": "2026-12-14T19:38:05.653Z",
+          "agent": "omp-01a17202",
+          "text": "claimed tests/runtime/run_runtime_tests.sh, tests/runtime/ipc_probe.py (session 01a17202-6c32-7096-882d-a06f548118aa)"
+        },
+        {
+          "at": "2026-12-14T19:41:38.691Z",
+          "agent": "omp-01a17202",
+          "text": "claimed tests/runtime/run_runtime_tests.sh, tests/runtime/ipc_probe.py (session 01a17202-6c32-7096-882d-a06f548118aa)"
+        },
+        {
+          "at": "2026-12-14T19:48:17.339Z",
+          "agent": "omp-01a17202",
+          "text": "claimed tests/runtime/run_runtime_tests.sh, tests/runtime/ipc_probe.py (session 01a17202-6c32-7096-882d-a06f548118aa)"
+        },
+        {
+          "at": "2026-12-14T19:54:53.642Z",
+          "agent": "omp-01a17202",
+          "text": "claimed tests/runtime/run_runtime_tests.sh, tests/runtime/ipc_probe.py (session 01a17202-6c32-7096-882d-a06f548118aa)"
+        },
+        {
+          "at": "2026-12-14T19:58:10.606Z",
+          "agent": "omp-01a17202",
+          "text": "claimed tests/runtime/run_runtime_tests.sh, tests/runtime/ipc_probe.py (session 01a17202-6c32-7096-882d-a06f548118aa)"
+        },
+        {
+          "at": "2026-12-15T03:43:01.043Z",
+          "agent": "omp-01a17202",
+          "text": "claimed tests/runtime/run_runtime_tests.sh, tests/runtime/ipc_probe.py (session 01a17202-6c32-7096-882d-a06f548118aa)"
+        },
+        {
+          "at": "2026-12-15T03:44:16.629Z",
+          "agent": "omp-01a17202",
+          "text": "claimed tests/runtime/run_runtime_tests.sh, tests/runtime/ipc_probe.py (session 01a17202-6c32-7096-882d-a06f548118aa)"
+        },
+        {
+          "at": "2026-12-15T03:45:41.587Z",
+          "agent": "omp-01a17202",
+          "text": "claimed tests/runtime/run_runtime_tests.sh, tests/runtime/ipc_probe.py (session 01a17202-6c32-7096-882d-a06f548118aa)"
+        },
+        {
+          "at": "2026-12-15T03:46:42.183Z",
+          "agent": "omp-01a17202",
+          "text": "claimed tests/runtime/run_runtime_tests.sh, tests/runtime/ipc_probe.py (session 01a17202-6c32-7096-882d-a06f548118aa)"
+        },
+        {
+          "at": "2026-12-15T03:47:53.624Z",
+          "agent": "omp-01a17202",
+          "text": "claimed tests/runtime/run_runtime_tests.sh, tests/runtime/ipc_probe.py (session 01a17202-6c32-7096-882d-a06f548118aa)"
+        },
+        {
+          "at": "2026-12-15T04:03:24.934Z",
+          "agent": "omp-01a17202",
+          "text": "claimed tests/runtime/run_runtime_tests.sh, tests/runtime/ipc_probe.py (session 01a17202-6c32-7096-882d-a06f548118aa)"
+        },
+        {
+          "at": "2026-12-15T04:04:09.211Z",
+          "agent": "omp-01a17202",
+          "text": "claimed tests/runtime/run_runtime_tests.sh, tests/runtime/ipc_probe.py (session 01a17202-6c32-7096-882d-a06f548118aa)"
+        },
+        {
+          "at": "2026-12-15T04:12:05.448Z",
+          "agent": "omp-01a17202",
+          "text": "claimed tests/runtime/run_runtime_tests.sh, tests/runtime/ipc_probe.py (session 01a17202-6c32-7096-882d-a06f548118aa)"
+        },
+        {
+          "at": "2026-12-15T04:15:26.712Z",
+          "agent": "omp-01a17202",
+          "text": "claimed tests/runtime/run_runtime_tests.sh, tests/runtime/ipc_probe.py (session 01a17202-6c32-7096-882d-a06f548118aa)"
+        },
+        {
+          "at": "2026-12-15T04:17:01.931Z",
+          "agent": "omp-01a17202",
+          "text": "claimed tests/runtime/run_runtime_tests.sh, tests/runtime/ipc_probe.py (session 01a17202-6c32-7096-882d-a06f548118aa)"
+        },
+        {
+          "at": "2026-12-15T04:46:46.354Z",
+          "agent": "omp-01a17202",
+          "text": "claimed tests/runtime/run_runtime_tests.sh, tests/runtime/ipc_probe.py (session 01a17202-6c32-7096-882d-a06f548118aa)"
+        },
+        {
+          "at": "2026-12-15T04:47:53.955Z",
+          "agent": "omp-01a17202",
+          "text": "claimed tests/runtime/run_runtime_tests.sh, tests/runtime/ipc_probe.py (session 01a17202-6c32-7096-882d-a06f548118aa)"
+        },
+        {
+          "at": "2026-12-15T04:48:41.522Z",
+          "agent": "omp-01a17202",
+          "text": "claimed tests/runtime/run_runtime_tests.sh, tests/runtime/ipc_probe.py (session 01a17202-6c32-7096-882d-a06f548118aa)"
+        },
+        {
+          "at": "2026-12-15T04:50:07.815Z",
+          "agent": "omp-01a17202",
+          "text": "claimed tests/runtime/run_runtime_tests.sh, tests/runtime/ipc_probe.py (session 01a17202-6c32-7096-882d-a06f548118aa)"
+        },
+        {
+          "at": "2026-12-15T04:51:32.072Z",
+          "agent": "omp-01a17202",
+          "text": "claimed tests/runtime/run_runtime_tests.sh, tests/runtime/ipc_probe.py (session 01a17202-6c32-7096-882d-a06f548118aa)"
+        },
+        {
+          "at": "2026-12-15T05:29:45.906Z",
+          "agent": "omp-01a17202",
+          "text": "claimed tests/runtime/run_runtime_tests.sh, tests/runtime/ipc_probe.py (session 01a17202-6c32-7096-882d-a06f548118aa)"
+        },
+        {
+          "at": "2026-12-15T05:32:13.435Z",
+          "agent": "omp-01a17202",
+          "text": "claimed tests/runtime/run_runtime_tests.sh, tests/runtime/ipc_probe.py (session 01a17202-6c32-7096-882d-a06f548118aa)"
+        },
+        {
+          "at": "2026-12-15T05:33:06.945Z",
+          "agent": "omp-01a17202",
+          "text": "claimed tests/runtime/run_runtime_tests.sh, tests/runtime/ipc_probe.py (session 01a17202-6c32-7096-882d-a06f548118aa)"
+        },
+        {
+          "at": "2026-12-15T05:33:51.035Z",
+          "agent": "omp-01a17202",
+          "text": "claimed tests/runtime/run_runtime_tests.sh, tests/runtime/ipc_probe.py (session 01a17202-6c32-7096-882d-a06f548118aa)"
+        },
+        {
+          "at": "2026-12-15T05:34:10.964Z",
+          "agent": "omp-01a17202",
+          "text": "claimed tests/runtime/run_runtime_tests.sh, tests/runtime/ipc_probe.py (session 01a17202-6c32-7096-882d-a06f548118aa)"
+        },
+        {
+          "at": "2026-12-15T05:41:05.967Z",
+          "agent": "omp-01a17202",
+          "text": "claimed tests/runtime/run_runtime_tests.sh, tests/runtime/ipc_probe.py (session 01a17202-6c32-7096-882d-a06f548118aa)"
+        },
+        {
+          "at": "2026-12-15T05:41:48.884Z",
+          "agent": "omp-01a17202",
+          "text": "claimed tests/runtime/run_runtime_tests.sh, tests/runtime/ipc_probe.py (session 01a17202-6c32-7096-882d-a06f548118aa)"
+        },
+        {
+          "at": "2026-12-15T05:42:28.705Z",
+          "agent": "omp-01a17202",
+          "text": "claimed tests/runtime/run_runtime_tests.sh, tests/runtime/ipc_probe.py (session 01a17202-6c32-7096-882d-a06f548118aa)"
+        },
+        {
+          "at": "2026-12-15T05:43:05.626Z",
+          "agent": "omp-01a17202",
+          "text": "claimed tests/runtime/run_runtime_tests.sh, tests/runtime/ipc_probe.py (session 01a17202-6c32-7096-882d-a06f548118aa)"
+        },
+        {
+          "at": "2026-12-15T05:50:34.881Z",
+          "agent": "omp-01a17202",
+          "text": "claimed tests/runtime/run_runtime_tests.sh, tests/runtime/ipc_probe.py (session 01a17202-6c32-7096-882d-a06f548118aa)"
+        },
+        {
+          "at": "2026-12-15T05:51:18.227Z",
+          "agent": "omp-01a17202",
+          "text": "claimed tests/runtime/run_runtime_tests.sh, tests/runtime/ipc_probe.py (session 01a17202-6c32-7096-882d-a06f548118aa)"
+        },
+        {
+          "at": "2026-12-15T05:52:03.836Z",
+          "agent": "omp-01a17202",
+          "text": "claimed tests/runtime/run_runtime_tests.sh, tests/runtime/ipc_probe.py (session 01a17202-6c32-7096-882d-a06f548118aa)"
+        },
+        {
+          "at": "2026-12-15T05:52:28.999Z",
+          "agent": "omp-01a17202",
+          "text": "claimed tests/runtime/run_runtime_tests.sh, tests/runtime/ipc_probe.py (session 01a17202-6c32-7096-882d-a06f548118aa)"
+        },
+        {
+          "at": "2026-12-15T05:52:58.473Z",
+          "agent": "omp-01a17202",
+          "text": "claimed tests/runtime/run_runtime_tests.sh, tests/runtime/ipc_probe.py (session 01a17202-6c32-7096-882d-a06f548118aa)"
+        },
+        {
+          "at": "2026-12-15T06:11:53.327Z",
+          "agent": "omp-01a17202",
+          "text": "claimed tests/runtime/run_runtime_tests.sh, tests/runtime/ipc_probe.py (session 01a17202-6c32-7096-882d-a06f548118aa)"
+        },
+        {
+          "at": "2026-12-15T06:13:32.952Z",
+          "agent": "omp-01a17202",
+          "text": "claimed tests/runtime/run_runtime_tests.sh, tests/runtime/ipc_probe.py (session 01a17202-6c32-7096-882d-a06f548118aa)"
+        },
+        {
+          "at": "2026-12-15T06:18:59.486Z",
+          "agent": "omp-01a17202",
+          "text": "claimed tests/runtime/run_runtime_tests.sh, tests/runtime/ipc_probe.py (session 01a17202-6c32-7096-882d-a06f548118aa)"
+        },
+        {
+          "at": "2026-12-15T06:30:18.794Z",
+          "agent": "omp-01a17202",
+          "text": "claimed tests/runtime/run_runtime_tests.sh, tests/runtime/ipc_probe.py (session 01a17202-6c32-7096-882d-a06f548118aa)"
+        },
+        {
+          "at": "2026-12-15T06:33:04.330Z",
+          "agent": "omp-01a17202",
+          "text": "claimed tests/runtime/run_runtime_tests.sh, tests/runtime/ipc_probe.py (session 01a17202-6c32-7096-882d-a06f548118aa)"
+        },
+        {
+          "at": "2026-12-15T06:34:27.726Z",
+          "agent": "omp-01a17202",
+          "text": "claimed tests/runtime/run_runtime_tests.sh, tests/runtime/ipc_probe.py (session 01a17202-6c32-7096-882d-a06f548118aa)"
+        },
+        {
+          "at": "2026-12-15T06:35:39.682Z",
+          "agent": "omp-01a17202",
+          "text": "claimed tests/runtime/run_runtime_tests.sh, tests/runtime/ipc_probe.py (session 01a17202-6c32-7096-882d-a06f548118aa)"
+        },
+        {
+          "at": "2026-12-15T06:37:20.486Z",
+          "agent": "omp-01a17202",
+          "text": "claimed tests/runtime/run_runtime_tests.sh, tests/runtime/ipc_probe.py (session 01a17202-6c32-7096-882d-a06f548118aa)"
+        },
+        {
+          "at": "2026-12-15T06:38:27.763Z",
+          "agent": "omp-01a17202",
+          "text": "claimed tests/runtime/run_runtime_tests.sh, tests/runtime/ipc_probe.py (session 01a17202-6c32-7096-882d-a06f548118aa)"
+        },
+        {
+          "at": "2026-12-15T06:45:14.655Z",
+          "agent": "omp-01a17202",
+          "text": "claimed tests/runtime/run_runtime_tests.sh, tests/runtime/ipc_probe.py (session 01a17202-6c32-7096-882d-a06f548118aa)"
+        },
+        {
+          "at": "2026-12-15T06:46:37.119Z",
+          "agent": "omp-01a17202",
+          "text": "claimed tests/runtime/run_runtime_tests.sh, tests/runtime/ipc_probe.py (session 01a17202-6c32-7096-882d-a06f548118aa)"
+        },
+        {
+          "at": "2026-12-15T06:50:13.720Z",
+          "agent": "omp-01a17202",
+          "text": "claimed tests/runtime/run_runtime_tests.sh, tests/runtime/ipc_probe.py (session 01a17202-6c32-7096-882d-a06f548118aa)"
+        },
+        {
+          "at": "2026-12-15T06:50:49.180Z",
+          "agent": "omp-01a17202",
+          "text": "claimed tests/runtime/run_runtime_tests.sh, tests/runtime/ipc_probe.py (session 01a17202-6c32-7096-882d-a06f548118aa)"
+        },
+        {
+          "at": "2026-12-15T06:51:36.767Z",
+          "agent": "omp-01a17202",
+          "text": "claimed tests/runtime/run_runtime_tests.sh, tests/runtime/ipc_probe.py (session 01a17202-6c32-7096-882d-a06f548118aa)"
+        },
+        {
+          "at": "2026-12-18T21:44:44.416Z",
+          "agent": "kb",
+          "text": "session 01a17202-6c32-7096-882d-a06f548118aa ended; claim released"
+        }
+      ],
+      "files": [
+        "tests/runtime/ipc_probe.py",
+        "tests/runtime/run_runtime_tests.sh"
+      ],
+      "owner": null,
+      "heartbeatAt": "2026-12-18T21:40:04.063Z",
+      "updatedAt": "2026-12-18T21:44:44.416Z"
+    },
+    "xdg-decoration-docs": {
+      "id": "xdg-decoration-docs",
+      "title": "Document xdg-decoration verification",
+      "status": "open",
+      "createdAt": "2026-12-14T18:03:38.244Z",
+      "notes": [
+        {
+          "at": "2026-12-14T18:03:38.269Z",
+          "agent": "omp-01a252aa",
+          "text": "claimed PROTOCOLS.md (session 01a252aa-3487-7190-980b-19c1981430d0)"
+        },
+        {
+          "at": "2026-12-17T03:45:26.714Z",
+          "agent": "cli",
+          "text": "released"
+        }
+      ],
+      "files": [
+        "PROTOCOLS.md"
+      ],
+      "owner": null,
+      "heartbeatAt": "2026-12-16T23:33:01.198Z",
+      "updatedAt": "2026-12-17T03:45:26.715Z"
+    },
+    "kde-decoration-default": {
+      "id": "kde-decoration-default",
+      "title": "Fix GTK duplicate decorations from KDE protocol default",
+      "status": "open",
+      "createdAt": "2026-12-14T20:39:37.511Z",
+      "notes": [
+        {
+          "at": "2026-12-14T20:39:37.543Z",
+          "agent": "omp-01a252aa",
+          "text": "claimed wlr_bridge.c (session 01a252aa-3487-7190-980b-19c1981430d0)"
+        },
+        {
+          "at": "2026-12-17T03:45:25.382Z",
+          "agent": "cli",
+          "text": "released"
+        }
+      ],
+      "files": [
+        "wlr_bridge.c"
+      ],
+      "owner": null,
+      "heartbeatAt": "2026-12-16T23:33:01.198Z",
+      "updatedAt": "2026-12-17T03:45:25.382Z"
+    },
+    "native-acceptance-docs": {
+      "id": "native-acceptance-docs",
+      "title": "Record GTK decoration proof and Nemo artifact",
+      "status": "open",
+      "createdAt": "2026-12-14T22:24:07.644Z",
+      "notes": [
+        {
+          "at": "2026-12-14T22:24:07.666Z",
+          "agent": "omp-01a252aa",
+          "text": "claimed PROTOCOLS.md, .omp/knowledge/BUGS.md (session 01a252aa-3487-7190-980b-19c1981430d0)"
+        },
+        {
+          "at": "2026-12-17T03:45:27.071Z",
+          "agent": "cli",
+          "text": "released"
+        }
+      ],
+      "files": [
+        ".omp/knowledge/BUGS.md",
+        "PROTOCOLS.md"
+      ],
+      "owner": null,
+      "heartbeatAt": "2026-12-16T23:33:01.198Z",
+      "updatedAt": "2026-12-17T03:45:27.072Z"
+    },
+    "virtual-keyboard-modifiers": {
+      "id": "virtual-keyboard-modifiers",
+      "title": "Forward virtual keyboard modifiers to focused clients",
+      "status": "open",
+      "createdAt": "2026-12-14T23:29:16.925Z",
+      "notes": [
+        {
+          "at": "2026-12-14T23:29:16.975Z",
+          "agent": "omp-01a252aa",
+          "text": "claimed wlr_bridge.c (session 01a252aa-3487-7190-980b-19c1981430d0)"
+        },
+        {
+          "at": "2026-12-17T03:45:25.714Z",
+          "agent": "cli",
+          "text": "released"
+        }
+      ],
+      "files": [
+        "wlr_bridge.c"
+      ],
+      "owner": null,
+      "heartbeatAt": "2026-12-16T23:33:01.198Z",
+      "updatedAt": "2026-12-17T03:45:25.715Z"
+    },
+    "virtual-keyboard-modifiers-tests": {
+      "id": "virtual-keyboard-modifiers-tests",
+      "title": "Cover virtual modifier delivery in XWayland regression",
+      "status": "open",
+      "createdAt": "2026-12-14T23:44:11.626Z",
+      "notes": [
+        {
+          "at": "2026-12-14T23:44:11.659Z",
+          "agent": "omp-01a252aa",
+          "text": "claimed tests/runtime/xwayland_regression.c, tests/runtime/xwayland_regression.py (session 01a252aa-3487-7190-980b-19c1981430d0)"
+        },
+        {
+          "at": "2026-12-17T03:45:28.517Z",
+          "agent": "cli",
+          "text": "released"
+        }
+      ],
+      "files": [
+        "tests/runtime/xwayland_regression.c",
+        "tests/runtime/xwayland_regression.py"
+      ],
+      "owner": null,
+      "heartbeatAt": "2026-12-16T23:33:01.198Z",
+      "updatedAt": "2026-12-17T03:45:28.517Z"
+    },
+    "virtual-modifier-docs": {
+      "id": "virtual-modifier-docs",
+      "title": "Document virtual modifier verification",
+      "status": "open",
+      "createdAt": "2026-12-15T00:15:26.909Z",
+      "notes": [
+        {
+          "at": "2026-12-15T00:15:26.936Z",
+          "agent": "omp-01a252aa",
+          "text": "claimed docs/XWAYLAND_CHECKLIST.md, .omp/knowledge/BUGS.md (session 01a252aa-3487-7190-980b-19c1981430d0)"
+        },
+        {
+          "at": "2026-12-17T03:45:27.430Z",
+          "agent": "cli",
+          "text": "released"
+        }
+      ],
+      "files": [
+        ".omp/knowledge/BUGS.md",
+        "docs/XWAYLAND_CHECKLIST.md"
+      ],
+      "owner": null,
+      "heartbeatAt": "2026-12-16T23:33:01.198Z",
+      "updatedAt": "2026-12-17T03:45:27.431Z"
+    },
+    "committed-size-model": {
+      "id": "committed-size-model",
+      "title": "Synchronize committed native size into the window model",
+      "status": "open",
+      "createdAt": "2026-12-15T03:37:38.070Z",
+      "notes": [
+        {
+          "at": "2026-12-15T03:37:38.209Z",
+          "agent": "omp-01a252aa",
+          "text": "claimed wlr_bridge.c, src/wm/core/bridge.cpp, src/wm/include/wm/bridge.h, src/wm/core/Server.cpp, src/wm/include/wm/Server.hpp (session 01a252aa-3487-7190-980b-19c1981430d0)"
+        },
+        {
+          "at": "2026-12-17T03:22:50.659Z",
+          "agent": "omp-01a252aa",
+          "text": "released"
+        },
+        {
+          "at": "2026-12-17T03:45:27.774Z",
+          "agent": "cli",
+          "text": "released"
+        }
+      ],
+      "files": [
+        "src/wm/core/Server.cpp",
+        "src/wm/core/bridge.cpp",
+        "src/wm/include/wm/Server.hpp",
+        "src/wm/include/wm/bridge.h",
+        "wlr_bridge.c"
+      ],
+      "owner": null,
+      "heartbeatAt": "2026-12-16T23:33:01.198Z",
+      "updatedAt": "2026-12-17T03:45:27.775Z"
+    },
+    "destroy-focus-restoration": {
+      "id": "destroy-focus-restoration",
+      "title": "Restore focus after focused client destruction",
+      "status": "open",
+      "createdAt": "2026-12-15T08:41:46.433Z",
+      "notes": [
+        {
+          "at": "2026-12-15T08:41:46.895Z",
+          "agent": "omp-01a252aa",
+          "text": "claimed src/wm/core/Server.cpp (session 01a252aa-3487-7190-980b-19c1981430d0)"
+        },
+        {
+          "at": "2026-12-17T03:22:50.977Z",
+          "agent": "omp-01a252aa",
+          "text": "released"
+        },
+        {
+          "at": "2026-12-17T03:45:28.139Z",
+          "agent": "cli",
+          "text": "released"
+        }
+      ],
+      "files": [
+        "src/wm/core/Server.cpp"
+      ],
+      "owner": null,
+      "heartbeatAt": "2026-12-16T23:33:01.198Z",
+      "updatedAt": "2026-12-17T03:45:28.139Z"
+    },
+    "scroll-axis-delivery": {
+      "id": "scroll-axis-delivery",
+      "title": "Deliver injected scroll events to focused clients",
+      "status": "open",
+      "createdAt": "2026-12-15T12:23:02.470Z",
+      "notes": [
+        {
+          "at": "2026-12-15T12:23:02.585Z",
+          "agent": "omp-01a252aa",
+          "text": "claimed wlr_bridge.c (session 01a252aa-3487-7190-980b-19c1981430d0)"
+        },
+        {
+          "at": "2026-12-17T03:45:26.067Z",
+          "agent": "cli",
+          "text": "released"
+        }
+      ],
+      "files": [
+        "wlr_bridge.c"
+      ],
+      "owner": null,
+      "heartbeatAt": "2026-12-16T23:33:01.198Z",
+      "updatedAt": "2026-12-17T03:45:26.068Z"
+    },
+    "ipc-geometry-fix": {
+      "id": "ipc-geometry-fix",
+      "title": "IPC get_windows geometry and ws-3 visibility",
+      "status": "open",
+      "createdAt": "2026-12-15T21:09:58.121Z",
+      "notes": [
+        {
+          "at": "2026-12-15T21:09:59.621Z",
+          "agent": "omp-01a17202",
+          "text": "claimed src/shell/IPCServer.cpp, src/shell/include/shell/IPCServer.hpp (session 01a17202-6c32-7096-882d-a06f548118aa)"
+        },
+        {
+          "at": "2026-12-18T21:44:44.416Z",
+          "agent": "kb",
+          "text": "session 01a17202-6c32-7096-882d-a06f548118aa ended; claim released"
+        }
+      ],
+      "files": [
+        "src/shell/IPCServer.cpp",
+        "src/shell/include/shell/IPCServer.hpp"
+      ],
+      "owner": null,
+      "heartbeatAt": "2026-12-18T21:40:04.063Z",
+      "updatedAt": "2026-12-18T21:44:44.416Z"
+    },
+    "window-rule-position": {
+      "id": "window-rule-position",
+      "title": "Sync core window model from window rule geometry",
+      "status": "blocked",
+      "createdAt": "2026-12-17T02:54:07.353Z",
+      "notes": [
+        {
+          "at": "2026-12-17T02:54:08.326Z",
+          "agent": "omp-01a17202",
+          "text": "claimed src/wm/core/View.cpp (session 01a17202-6c32-7096-882d-a06f548118aa)"
+        },
+        {
+          "at": "2026-12-17T03:19:27.200Z",
+          "agent": "omp-01a17202",
+          "text": "claimed src/wm/core/CoreWindowManager.cpp, src/wm/core/Window.cpp (session 01a17202-6c32-7096-882d-a06f548118aa)"
+        },
+        {
+          "at": "2026-12-17T03:24:39.017Z",
+          "agent": "omp-01a17202",
+          "text": "claimed src/wm/core/Server.cpp (session 01a17202-6c32-7096-882d-a06f548118aa)"
+        },
+        {
+          "at": "2026-12-17T15:27:58.982Z",
+          "agent": "cli",
+          "text": "blocked: FIX WRITTEN, UNVERIFIED. src/wm/core/Server.cpp applyWindowRules +11 lines: window->setGeometry(x,y,w,h) via m_coreWindowManager.getWindow(view) so the core model the probe reads (ipcGetWindow -> Window::geometry()) sees the rule's forced position. Root cause proven by source: the rule path wrote only View::setGeom + scene node. Verification blocked: every havel-wm rebuild now links /host/havel/build-debug/{runtime,compiler,core}.a whose VM class layout drifted from the live headers, so the VM aborts with heap-buffer-overflow in VM::getServiceRegistry before config load. The 13:05 binary that passed acceptance run 2 (160 checks) was linked against the since-deleted hand-merged libhavel_lang.a. Verify by: (1) rebuild monorepo language archives from current headers OR restore a matching libhavel_lang.a, (2) cmake --build build --target havel-wm, (3) bash tests/runtime/run_runtime_tests.sh capturing rc, (4) assert phase 7d 'the rule forces the position' PASS and 7e PASS."
+        }
+      ],
+      "files": [
+        "src/wm/core/CoreWindowManager.cpp",
+        "src/wm/core/Server.cpp",
+        "src/wm/core/View.cpp",
+        "src/wm/core/Window.cpp"
+      ],
+      "owner": {
+        "agent": "omp-01a17202",
+        "session": "01a17202-6c32-7096-882d-a06f548118aa",
+        "since": "2026-12-17T03:24:39.017Z"
+      },
+      "heartbeatAt": "2026-12-17T15:08:53.554Z",
+      "updatedAt": "2026-12-17T15:27:58.982Z"
+    },
+    "lifecycle-resize": {
+      "id": "lifecycle-resize",
+      "title": "Fix window_geometry resize 4px short",
+      "status": "blocked",
+      "createdAt": "2026-12-17T03:46:42.917Z",
+      "notes": [
+        {
+          "at": "2026-12-17T03:46:42.919Z",
+          "agent": "omp-01a17202",
+          "text": "claimed wlr_bridge.c (session 01a17202-6c32-7096-882d-a06f548118aa)"
+        },
+        {
+          "at": "2026-12-17T04:08:06.269Z",
+          "agent": "cli",
+          "text": "blocked: BLOCKED: verifying the 4px resize shortfall requires a bootable headless compositor. Every direct boot attempt aborts with a pre-existing ASAN heap-buffer-overflow inside the language VM (VM::getServiceRegistry / VMApi::VMApi / registerDefaultHostFunctions, VM ctor) unrelated to the resize path and to any file I edited; it reproduces with an empty config too. The acceptance harness boots the same binary fine (160 PASS in run 2), so the abort is specific to the isolated-HOME boot path. Cause of the 4px shortfall (window_geometry reports the committed buffer, which the server-side decoration inset shrinks vs the requested toplevel size) is traced but NOT confirmed end-to-end. Recommend investigating via the harness environment, or accepting that window_geometry reports client-buffer geometry by design."
+        }
+      ],
+      "files": [
+        "wlr_bridge.c"
+      ],
+      "owner": {
+        "agent": "omp-01a17202",
+        "session": "01a17202-6c32-7096-882d-a06f548118aa",
+        "since": "2026-12-17T03:46:42.918Z"
+      },
+      "heartbeatAt": "2026-12-17T03:46:42.919Z",
+      "updatedAt": "2026-12-17T04:08:06.269Z"
+    },
+    "ws3-visibility": {
+      "id": "ws3-visibility",
+      "title": "Report window visibility in get_windows",
+      "status": "blocked",
+      "createdAt": "2026-12-17T15:49:49.007Z",
+      "notes": [
+        {
+          "at": "2026-12-17T15:49:51.464Z",
+          "agent": "omp-01a17202",
+          "text": "claimed src/shell/IPCServer.cpp (session 01a17202-6c32-7096-882d-a06f548118aa)"
+        },
+        {
+          "at": "2026-12-17T15:55:47.293Z",
+          "agent": "cli",
+          "text": "blocked: FIX WRITTEN, COMPILES, UNVERIFIED. src/shell/IPCServer.cpp handleGetWindows now reports {\"visible\": workspace==getCurrentWorkspace() && !Minimized}; tests/runtime/run_runtime_tests.sh ws-3 check switched from 'not minimized' to 'visible' (get_windows has no visibility field, so the old assertion counted a correctly parked window as visible - a projection gap, not a compositor defect). Verification blocked by the same VM header/archive drift as window-rule-position: every havel-wm link now uses /host/havel/build-debug/{runtime,compiler,core}.a whose VM layout predates the live VM.hpp (edited 12-16 08:01); VM::VM aborts with heap-buffer-overflow in getServiceRegistry before config load. Verify after the archives are rebuilt from current headers: boot compositor, spawn window, move_to_workspace 3, workspace 0, assert get_windows shows visible=false for it, then workspace 3 -> visible=true."
+        }
+      ],
+      "files": [
+        "src/shell/IPCServer.cpp"
+      ],
+      "owner": {
+        "agent": "omp-01a17202",
+        "session": "01a17202-6c32-7096-882d-a06f548118aa",
+        "since": "2026-12-17T15:49:51.464Z"
+      },
+      "heartbeatAt": "2026-12-17T15:49:51.464Z",
+      "updatedAt": "2026-12-17T15:55:47.292Z"
+    }
+  }
 }

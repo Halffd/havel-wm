@@ -5,13 +5,42 @@ Full transcripts stay in OMP's session store; these are selective summaries.
 
 | Updated | Session | Summary |
 |---|---|---|
+| 2026-12-30T03:56:17.430Z | [Session ses_d3af5162dffe8vQD45CMxHPXgi](2026-12-30-ses_d3af5162dffe8vQD45CMxHPXgi.md) | _None._ |
+| 2026-12-28T22:55:54.455Z | [Session ses_d464865deffePVmvuIqjKFZna4](2026-12-28-ses_d464865deffePVmvuIqjKFZna4.md) | _None._ |
+| 2026-12-27T23:25:49.025Z | [Session ses_d464865deffePVmvuIqjKFZna4](2026-12-27-ses_d464865deffePVmvuIqjKFZna4.md) | _None._ |
+| 2026-12-27T18:57:12.931Z | [Session 01a252aa-3487-7190-980b-19c1981430d0](2026-12-27-01a252aa-3487-7190-980b-19c1981430d0.md) | _None._ |
+| 2026-12-25T01:33:04.574Z | [Session ses_d597fa32effeuQ66IuftosN3xN](2026-12-25-ses_d597fa32effeuQ66IuftosN3xN.md) | _None._ |
+| 2026-12-25T07:27:21.141Z | [Session ses_d59208a2dffekxKpNImbuEYtkf](2026-12-25-ses_d59208a2dffekxKpNImbuEYtkf.md) | _None._ |
+| 2026-12-24T05:22:19.009Z | [Session ses_d597ff8b8ffeSw7oTanvaWb2g4](2026-12-24-ses_d597ff8b8ffeSw7oTanvaWb2g4.md) | _None._ |
+| 2026-12-24T06:52:15.424Z | [Session ses_d597fa32effeuQ66IuftosN3xN](2026-12-24-ses_d597fa32effeuQ66IuftosN3xN.md) | _None._ |
+| 2026-12-24T07:17:05.416Z | [Session ses_d59208a2dffekxKpNImbuEYtkf](2026-12-24-ses_d59208a2dffekxKpNImbuEYtkf.md) | _None._ |
+| 2026-12-22T01:53:45.324Z | [Session 01a17202-6c32-7096-882d-a06f548118aa](2026-12-20-01a17202-6c32-7096-882d-a06f548118aa.md) | _None._ |
+| 2026-12-18T01:00:27.405Z | [Session ses_d96cd8091ffe01eL8BbFRus4l2](2026-12-18-ses_d96cd8091ffe01eL8BbFRus4l2.md) | _None._ |
+| 2026-12-19T02:37:10.429Z | [Session 01a17202-6c32-7096-882d-a06f548118aa](2026-12-18-01a17202-6c32-7096-882d-a06f548118aa.md) | _None._ |
+| 2026-12-17T22:38:17.543Z | [Session ses_d96cd8091ffe01eL8BbFRus4l2](2026-12-17-ses_d96cd8091ffe01eL8BbFRus4l2.md) | _None._ |
+| 2026-12-17T20:14:43.431Z | [Session 01a28564-6b53-74e2-b881-cf1935b85d6c](2026-12-17-01a28564-6b53-74e2-b881-cf1935b85d6c.md) | I must stop this loop and deliver the audit. All evidence is gathered.  **Binary rebuilt at 17:02:01 while I audited** (`/host/havel/havel-wm/build/bin/havel-wm`, 323,072,688 bytes ... [truncated 147 chars] |
+| 2026-12-17T19:35:32.925Z | [Session 01a28564-6b0c-71d2-ae48-265662d4570e](2026-12-17-01a28564-6b0c-71d2-ae48-265662d4570e.md) | Report delivered to Main. Summary of the audit:  **Embedding pattern: fully embedded through the Havel C API (no parallel path).**  1. **VM creation** — `HavelHost::init` calls `ha ... [truncated 1659 chars] |
+| 2026-12-18T02:03:07.826Z | [Session 01a252aa-3487-7190-980b-19c1981430d0](2026-12-17-01a252aa-3487-7190-980b-19c1981430d0.md) | _None._ |
+| 2026-12-17T21:44:56.889Z | [Session 01a17202-6c32-7096-882d-a06f548118aa](2026-12-17-01a17202-6c32-7096-882d-a06f548118aa.md) | I've now read the full path and have the evidence to state the answer precisely rather than guess at the remaining gap.  **Root cause — found, in the semantic pass, as directed.** ... [truncated 2846 chars] |
+| 2026-12-17T03:33:37.463Z | [Session ses_d96cd8091ffe01eL8BbFRus4l2](2026-12-16-ses_d96cd8091ffe01eL8BbFRus4l2.md) | _None._ |
+| 2026-12-15T18:59:15.716Z | [Session ses_d96cd8091ffe01eL8BbFRus4l2](2026-12-15-ses_d96cd8091ffe01eL8BbFRus4l2.md) | _None._ |
+| 2026-12-15T01:48:37.586Z | [Session ses_d88df310fffeMt7Uw8TXzKlROo](2026-12-15-ses_d88df310fffeMt7Uw8TXzKlROo.md) | _None._ |
+| 2026-12-17T02:48:05.928Z | [Session 01a17202-6c32-7096-882d-a06f548118aa](2026-12-15-01a17202-6c32-7096-882d-a06f548118aa.md) | _None._ |
+| 2026-12-14T21:46:02.244Z | [Session ses_d96cd8091ffe01eL8BbFRus4l2](2026-12-14-ses_d96cd8091ffe01eL8BbFRus4l2.md) | _None._ |
+| 2026-12-15T06:53:02.459Z | [Session 01a17202-6c32-7096-882d-a06f548118aa](2026-12-14-01a17202-6c32-7096-882d-a06f548118aa.md) | The advisory is correct that the cap isn't inherent — run1 reached phase 17 in 214s warm. Yielding this turn's findings rather than repeating the loop, but with the concrete extrac ... [truncated 43 chars] |
+| 2026-12-13T14:39:15.466Z | [Session 01a26f64-0560-7399-8330-8d69a0efebac](2026-12-13-01a26f64-0560-7399-8330-8d69a0efebac.md) | # Report: Havel Mouse/IO/Keyboard/Pointer + Arrow Hotkey/Event Path |
+| 2026-12-13T13:38:04.294Z | [Session 01a26f63-c9af-71bb-86d0-8fbd3bdf7b1b](2026-12-13-01a26f63-c9af-71bb-86d0-8fbd3bdf7b1b.md) | # Phase Zero — havel-wm plugins/shell/IPC/HavelHost inventory (implementation-backed) |
+| 2026-12-13T13:34:38.689Z | [Session 01a26f63-c1dc-730c-85ee-cbe0b637e457](2026-12-13-01a26f63-c1dc-730c-85ee-cbe0b637e457.md) | **Note:** my tool inventory has no `write` tool, so I cannot send to `agent://Main`; this final message is my complete report verbatim.  # havel-wm native core — subsystem matrix ( ... [truncated 21 chars] |
+| 2026-12-13T13:32:08.390Z | [Session 01a26f63-ba3d-719d-9231-f8b7e158c474](2026-12-13-01a26f63-ba3d-719d-9231-f8b7e158c474.md) | **Report: havel-lang runtime/VM/embedding & scheduler — havel-wm integration discovery** |
+| 2026-12-13T13:33:01.210Z | [Session 01a26f63-b2ac-7374-a7bf-9de17cfca7fd](2026-12-13-01a26f63-b2ac-7374-a7bf-9de17cfca7fd.md) | **Summary**  Config and State are two distinct persistence layers in the Havel monorepo (`src/modules/config` and `src/havel-lang/stdlib/StateModule.cpp`), with an explicit bridge. ... [truncated 346 chars] |
+| 2026-12-13T14:41:28.632Z | [Session 01a26f63-a8f4-774f-9d9b-cd765fdc9fec](2026-12-13-01a26f63-a8f4-774f-9d9b-cd765fdc9fec.md) | # Window/Desktop API — implementation-backed report |
 | 2026-12-13T12:25:39.994Z | [Session 01a26f5a-438b-77e3-91dd-059f079d6885](2026-12-13-01a26f5a-438b-77e3-91dd-059f079d6885.md) | Last verified commit: `3bbaaf8` - add shared project knowledge base for omp sessions (parent `df3ea6b` - integrate havel scheduler callbacks) |
 | 2026-12-13T12:12:20.224Z | [Session 01a26f4f-ab70-7105-bdc9-9d822f6082f5](2026-12-13-01a26f4f-ab70-7105-bdc9-9d822f6082f5.md) | The edit was blocked. Block reason reported verbatim:  ``` Project KB ownership conflict. - HARD: .omp/knowledge/verification/conflict-scratch-2.txt is claimed by verify-agent-bloc ... [truncated 703 chars] |
 | 2026-12-13T12:09:20.293Z | [Session 01a26f4a-870a-702a-ba54-ad106e6c636b](2026-12-13-01a26f4a-870a-702a-ba54-ad106e6c636b.md) | _None._ |
-| 2026-12-13T12:10:18.948Z | [Session 01a17202-6c32-7096-882d-a06f548118aa](2026-12-13-01a17202-6c32-7096-882d-a06f548118aa.md) | _None._ |
+| 2026-12-13T15:57:39.016Z | [Session 01a17202-6c32-7096-882d-a06f548118aa](2026-12-13-01a17202-6c32-7096-882d-a06f548118aa.md) | _None._ |
 | 2026-12-12T08:18:52.772Z | [Session 01a26954-542b-73bb-ad1a-a02835b5623f](2026-12-12-01a26954-542b-73bb-ad1a-a02835b5623f.md) | BLOCKED. Reporting the block reason verbatim:  ``` Project KB ownership conflict. - advisory: .omp/knowledge/verification/conflict-scratch.txt is claimed by verify-agent-blocker (s ... [truncated 1440 chars] |
 | 2026-12-12T08:09:29.292Z | [Session 01a2694c-47cb-71c7-914d-183b052ed4aa](2026-12-12-01a2694c-47cb-71c7-914d-183b052ed4aa.md) | KB_C_SAW_B: - 2026-12-12T08:08:38.201Z [verify-agent-b/verify-session-b] VERIFY-B-20261212: session B retrieved the A record and recorded this update |
 | 2026-12-12T08:08:46.695Z | [Session 01a2694b-81fe-724f-8b54-629c0d887a30](2026-12-12-01a2694b-81fe-724f-8b54-629c0d887a30.md) | KB_B_RETRIEVED: - 2026-12-12T08:07:35.463Z [verify-agent-a/verify-session-a] VERIFY-A-20261212: session A recorded a durable decision |
 | 2026-12-12T08:07:37.716Z | [Session 01a2694a-ae23-7441-882a-58876bf5a50d](2026-12-12-01a2694a-ae23-7441-882a-58876bf5a50d.md) | KB_A_OK |
-| 2026-12-12T11:15:24.483Z | [Session 01a252aa-3487-7190-980b-19c1981430d0](2026-12-12-01a252aa-3487-7190-980b-19c1981430d0.md) | **Changed:** Embedded Havel callbacks now use the existing `Scheduler`/`ExecutionEngine`, with persistent hotkey goroutines, reload cleanup, compositor frame pumping, and main-entr ... [truncated 651 chars] |
+| 2026-12-17T10:13:35.399Z | [Session 01a252aa-3487-7190-980b-19c1981430d0](2026-12-12-01a252aa-3487-7190-980b-19c1981430d0.md) | _None._ |
 | 2026-12-12T15:55:42.925Z | [Session 01a17202-6c32-7096-882d-a06f548118aa](2026-12-12-01a17202-6c32-7096-882d-a06f548118aa.md) | _None._ |

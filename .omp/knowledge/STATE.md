@@ -1,11 +1,13 @@
 # Current state
 
-Updated: 2026-12-15 (Phase One native input and decoration fixes verified)
+Updated: 2026-12-16 (Phase One native acceptance; pointer visual proof pending)
 Branch: `master` (tracks `origin/master`)
-HEAD: `8cdaadc97a` - synchronize committed window geometry
-Last runtime verification: working tree after `8cdaadc97a` - XWayland 10/10;
+HEAD: `661baea` - fix(server): own screen lock lifetime
+Last runtime verification: working tree after `ec0d3eb0b4` - XWayland 10/10;
 committed-size restore fixed; workspace/state transitions passed; abrupt SIGKILL
-removes the client and restores focus to the surviving dialog without assertions
+removes the client and restores focus to the surviving dialog without assertions.
+Scroll protocol trace confirms wheel and frame delivery; visual scroll acceptance
+is INCONCLUSIVE after repeated startup/IPC timeouts.
 Repository: `/mnt/nfs-repos/havel/havel-wm`
 
 ## Ground truth
@@ -59,6 +61,9 @@ session summary `sessions/2026-12-12-01a252aa-*.md` captured that work session.
   now synchronize model geometry; maximize/restore no longer requests 0x0.
   Workspace/state transitions, mpv playback and Zenity dialog also passed.
   Abrupt client destruction now restores focus to a mapped survivor.
+  Injected wheel events reach `wl_pointer` and complete a frame, but the browser
+  does not visually scroll and the minimal callback probe was blocked by timeouts.
+  Do not call pointer acceptance complete until that probe passes.
   Runtime/API/plugin architectural migrations remain paused.
 - `df3ea6b` integrated the existing VM Scheduler/ExecutionEngine and persistent
   hotkey callbacks. `ce5ff96` added a partial 14-primitive `wm.*` adapter for the
@@ -70,8 +75,8 @@ session summary `sessions/2026-12-12-01a252aa-*.md` captured that work session.
 
 ## Next proof required
 
-1. Verify startup, outputs, frame scheduling, real-client lifecycle, input and
-   workspaces beyond the focused XWayland regression; record real-DRM gaps.
+1. Complete a minimal Wayland pointer callback probe before claiming scroll
+   acceptance, then continue real-DRM output, hotplug, scanout and cursor checks.
 2. Keep Phase One compositor stability ahead of further adapter expansion.
 3. Preserve the independent module-load verification record; rerun its focused
    checks after any later module-loading changes.
