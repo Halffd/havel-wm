@@ -192,6 +192,7 @@ static void server_new_output(struct wl_listener *listener, void *data);
 static void session_active(struct wl_listener *listener, void *data);
 static void server_new_input(struct wl_listener *listener, void *data);
 static void server_new_virtual_keyboard(struct wl_listener *listener, void *data);
+static void server_new_virtual_pointer(struct wl_listener *listener, void *data);
 static void server_new_capture_session(struct wl_listener *listener, void *data);
 static void server_new_layer_surface(struct wl_listener *listener, void *data);
 static void server_new_toplevel_decoration(struct wl_listener *listener, void *data);
@@ -264,6 +265,7 @@ struct havel_wlr_server {
 
     // Virtual pointer v1 (remote desktop)
     struct wlr_virtual_pointer_manager_v1 *virtual_pointer_manager;
+    struct wl_listener new_virtual_pointer;
 
     // Virtual keyboard v1 (input injection for tests/remote control)
     struct wlr_virtual_keyboard_manager_v1 *virtual_keyboard_manager;
@@ -2837,19 +2839,6 @@ static void server_new_output(struct wl_listener *listener, void *data) {
 
     wlr_output_init_render(wlr_output, server->allocator, server->renderer);
 
-    if (!wl_list_empty(&wlr_output->modes)) {
-        struct wlr_output_mode *mode = wlr_output_preferred_mode(wlr_output);
-        struct wlr_output_state state;
-        wlr_output_state_init(&state);
-        wlr_output_state_set_mode(&state, mode);
-        wlr_output_state_set_enabled(&state, true);
-        if (!wlr_output_commit_state(wlr_output, &state)) {
-            wlr_output_state_finish(&state);
-            return;
-        }
-        wlr_output_state_finish(&state);
-    }
-
     struct havel_output *output = calloc(1, sizeof(*output));
     output->server = server;
     output->output = wlr_output;
@@ -3361,6 +3350,35 @@ static void server_new_keyboard(struct havel_wlr_server *server, struct wlr_inpu
 
 static void server_new_pointer(struct havel_wlr_server *server, struct wlr_input_device *device) {
     wlr_cursor_attach_input_device(server->cursor, device);
+}
+
+// A client created a virtual pointer (zwlr_virtual_pointer_v1). Attach it
+// to the cursor so motion/button/axis events flow through the normal seat
+// dispatch. Required by remote desktop / input-injection clients (Sunshine,
+// weylus, wayvnc-style stacks).
+static void server_new_virtual_pointer(struct wl_listener *listener, void *data) {
+    struct havel_wlr_server *server =
+        wl_container_of(listener, server, new_virtual_pointer);
+    struct wlr_virtual_pointer_v1_new_pointer_event *event = data;
+    struct wlr_virtual_pointer_v1 *pointer = event->new_pointer;
+    struct wlr_input_device *device = &pointer->pointer.base;
+
+    LOG_INFO("[Input] New virtual pointer (client-injected)");
+
+    if (event->suggested_output) {
+        struct wlr_output_layout_output *lo =
+            wlr_output_layout_get(server->output_layout, event->suggested_output);
+        if (lo) {
+            wlr_cursor_map_input_to_output(server->cursor, device, event->suggested_output);
+            wlr_cursor_warp_closest(server->cursor, device,
+                                    lo->x + event->suggested_output->width / 2.0,
+                                    lo->y + event->suggested_output->height / 2.0);
+        }
+    }
+
+    wlr_cursor_attach_input_device(server->cursor, device);
+    wlr_seat_set_capabilities(server->seat,
+        WL_SEAT_CAPABILITY_POINTER | WL_SEAT_CAPABILITY_KEYBOARD);
 }
 
 // A client created a virtual keyboard (zwp_virtual_keyboard_v1). These
@@ -4063,6 +4081,9 @@ havel_wlr_server_t* havel_wlr_create(void) {
     // Create virtual pointer manager v1 (remote desktop control)
     server->virtual_pointer_manager = wlr_virtual_pointer_manager_v1_create(server->display);
     if (server->virtual_pointer_manager) {
+        server->new_virtual_pointer.notify = server_new_virtual_pointer;
+        wl_signal_add(&server->virtual_pointer_manager->events.new_virtual_pointer,
+                      &server->new_virtual_pointer);
         LOG_INFO("[Virtual Pointer] virtual_pointer_manager_v1 created (remote desktop)");
     }
 
